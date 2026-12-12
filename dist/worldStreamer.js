@@ -159,7 +159,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       const raw=await fetchTile(tileURL(sources.height,14,x,y),signal,needVectors?-4:3).then(pixels);
       signal.throwIfAborted();
       const {width:w,height:h,data:rgb}=raw;
-      const heights=decodeTerrariumDEM(rgb,w,h,1);
+      const heights=decodeTerrariumDEM(rgb,w,h,2);
       c.dem={heights,w,h};
       c.demLoaded=true;
       const neighborSample=(ix,iy)=>{
@@ -194,8 +194,8 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       const lx=x-chunk.ox,lz=z-chunk.oz;
       const surface=chunk.features?.cell(lx,lz);
       const h=data.getHeight(x,z);
-      const bed=surface===10?.46+1.45*(chunk.features.shore(lx,lz)??1):0;
-      const roadCut=(surface===2||surface===8)?.22:.035;
+      const bed=surface===10?.48+1.55*(chunk.features.shore(lx,lz)??1):0;
+      const roadCut=(surface===2||surface===8)?.085:.025;
       p.setY(i,h-bed-roadCut);
     }
     p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
@@ -206,8 +206,8 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     const key=[z,x,y].join('/');let t=images.get(key);
     if(t&&(!t.retry||performance.now()<t.retry))return t;
     if(t)release(t);t=makeTile(x,y,z);images.set(key,t);
-    const div=z===15?32:z===10?20:12,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
-    const mat=new T.MeshStandardMaterial({color:z===15?0x585f56:0x4f5f64,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+    const div=z===15?48:z===10?24:14,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
+    const mat=new T.MeshStandardMaterial({color:z===15?0x3b4836:0x3c4b47,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
     if(z===15)groundDetail(mat,materials.common.wet);
     else{
       mat.onBeforeCompile=s=>{
@@ -260,8 +260,8 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       const x=a+dx,y=b+dz;
       imageTile(x,y,15,r);
       // ALWAYS request DEM for every z=15 tile in radius so outer tiles never collapse to flat y=0 cliffs!
-      // Full vectors (buildings/roads) load for inner r<=1; outer r=2..3 loads lightweight DEM-only.
-      requestChunk(x>>1,y>>1,r<=(first?0:1));
+      // Full vectors (buildings/roads) load out to r<=2 for rich skylines and crisp aerial views.
+      requestChunk(x>>1,y>>1,r<=(first?1:2));
       if(!first&&r===0){const tile=images.get([15,x,y].join('/'));
         if(tile&&!tile.normalRequested){tile.normalRequested=true;reliefTexture(tile).then(tex=>{if(tile.controller.signal.aborted)tex.dispose();else{tile.surface.material.normalMap=tex;tile.surface.material.needsUpdate=true;}}).catch(()=>{});}}
     }
@@ -329,9 +329,9 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       horiz.copy(dayHorizon).lerp(goldenHorizon,sunset*.82).lerp(stormHorizon,wet*.68).lerp(nightHorizon,dark);
       materials.common.zenithColor.value.copy(dayZenith).lerp(goldenZenith,sunset).lerp(nightZenith,dark);
       scene.background.copy(horiz);scene.fog.color.copy(horiz);
-      const density=.000010+fog*.00068+wet*.000045;
+      const density=.0000072+fog*.00062+wet*.000040;
       scene.fog.density=density;
-      if(camera.far!==140000){camera.far=140000;camera.updateProjectionMatrix();}
+      if(camera.far!==160000){camera.far=160000;camera.updateProjectionMatrix();}
       const uniforms=materials.common;
       uniforms.time.value=t;uniforms.wet.value=wet;uniforms.night.value=dark;
       uniforms.sunset.value=sunset;uniforms.fogDensity.value=density;
@@ -340,7 +340,8 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       if(state?.boat&&Math.abs(state.v)>1&&t-trailTime>.35){
         uniforms.trail.value[trailIndex++%12].set(p.x,p.z,t,Math.min(1,Math.abs(state.v)/10));trailTime=t;
       }
-      bubble.update(p,tiles.values(),data.version,t,dark);
+      const geoPos=geographic(u,v);
+      bubble.update(p,tiles.values(),data.version,t,dark,geoPos.lat);
       relief.update(camera.position,tiles.values(),data.version);
       if(info)info.textContent=(failures?'Live USA · Some layers retrying':'Live USA')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
     },

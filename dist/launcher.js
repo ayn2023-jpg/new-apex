@@ -4,17 +4,9 @@ const byId = id => document.getElementById(id);
 const selectedText = id => byId(id).selectedOptions[0]?.textContent ?? '';
 const selectedTab = tab => document.querySelector(`[data-tab="${tab}"]`);
 const maps = {
-  manhattan: 'assets/manhattan/map.webp',
-  sapporo: 'assets/sapporo/map.png',
-  mutsu: 'assets/mutsu/map.png',
-  ajigasawa: 'assets/ajigasawa/map.png',
-  morioka: 'assets/morioka/map.png',
-  miyako: 'assets/miyako/map.png',
-  muroran: 'assets/muroran/map.png',
-  sarabetsu: 'assets/sarabetsu/map.png',
-  alpine: 'assets/alpine.jpg',
-  canyon: 'assets/canyon.jpg',
-  coast: 'assets/coast.jpg',
+  usa: 'assets/maps/usa-hero.jpg',
+  manhattan: 'assets/maps/nyc-hero.jpg',
+  japan: 'assets/maps/japan-hero.jpg',
 };
 
 function panel(tag, className, content) {
@@ -30,8 +22,8 @@ function buildNavigation() {
   existing.className = 'desktop-sidebar';
   existing.querySelector('nav').setAttribute('aria-label', 'Launcher');
   const footer = panel('div', 'desktop-sidebar-footer', `
-    <span class="desktop-local">Local profile</span>
-    <span class="desktop-controller">Controller connected</span>
+    <span class="desktop-local">GT 1:1 Profile</span>
+    <span class="desktop-controller">Controller ready</span>
   `);
   const controls = byId('drive').querySelector('[data-open="controls"]');
   controls.className = 'desktop-secondary';
@@ -41,7 +33,7 @@ function buildNavigation() {
 
   const header = panel('div', 'desktop-header', '<span id="desktop-page-title"></span>');
   header.append(existing.querySelector('.system'));
-  header.querySelector('.system-label').textContent = location.protocol === 'apex:' ? 'Windows edition' : 'Browser edition';
+  header.querySelector('.system-label').textContent = location.protocol === 'apex:' ? 'GT 1:1 · Desktop' : 'GT 1:1 · Web Edition';
   const main = menu.querySelector('main');
   main.before(header);
   const sync = () => {
@@ -62,19 +54,24 @@ function buildDrive() {
   hero.querySelector('.city-coordinate').setAttribute('aria-hidden', 'true');
   const actions = hero.querySelector('.hero-actions');
   const options = panel('section', 'desktop-session', `
-    <h2>Session setup</h2>
+    <div class="desktop-session-head">
+      <span class="desktop-kicker">Session Brief</span>
+      <h2>Grand Touring</h2>
+    </div>
     <div class="desktop-session-controls"></div>
     <div class="desktop-vehicle">
-      <div><span>Vehicle</span><strong id="desktop-vehicle-name"></strong></div>
-      <button class="desktop-secondary" type="button">Change</button>
+      <div><span>Active Vehicle</span><strong id="desktop-vehicle-name"></strong></div>
+      <button class="desktop-secondary" type="button">Garage</button>
     </div>
     <dl class="desktop-conditions">
+      <div><dt>Lighting</dt><dd id="desktop-daylight"></dd></div>
       <div><dt>Weather</dt><dd id="desktop-weather"></dd></div>
+      <div><dt>Traffic</dt><dd id="desktop-traffic"></dd></div>
       <div><dt>Resolution</dt><dd id="desktop-resolution"></dd></div>
     </dl>
   `);
   options.querySelector('.desktop-session-controls').append(
-    drive.querySelector('.mode-picker'), byId('usa-options'), byId('city-options'), byId('sapporo-options'),
+    byId('usa-options'), byId('city-options'), byId('sapporo-options'),
   );
   options.querySelector('.desktop-vehicle button').onclick = () => {
     const garage = selectedTab('garage');
@@ -84,8 +81,10 @@ function buildDrive() {
   options.append(actions.querySelector('.start'));
   hero.after(options);
   drive.append(panel('ul', 'desktop-shortcuts', `
-    <li><kbd>C</kbd> Change camera</li>
-    <li><kbd>M</kbd> City map</li>
+    <li><kbd>C</kbd> Camera</li>
+    <li><kbd>M</kbd> Live Atlas / Map</li>
+    <li><kbd>Y</kbd> Console</li>
+    <li><kbd>F10</kbd> 10x Photoreal</li>
     <li><kbd>Esc</kbd> Pause</li>
   `));
 
@@ -95,7 +94,7 @@ function buildDrive() {
   art.setAttribute('aria-hidden', 'true');
   loading.prepend(art);
   const identity = panel('div', 'desktop-load-identity', `
-    <span class="desktop-kicker">Session loading</span>
+    <span class="desktop-kicker">GT 1:1 · Loading World</span>
     <span id="desktop-load-vehicle"></span>
   `);
   const stages = panel('ol', 'desktop-load-stages', `
@@ -106,7 +105,7 @@ function buildDrive() {
     <li>Render first frame</li>
   `);
   stages.setAttribute('aria-label', 'Loading stages');
-  card.querySelector('.brandmark').after(identity);
+  (card.querySelector('.gt-emblem') ?? card.firstElementChild).after(identity);
   byId('loading-note').after(stages);
   const retry = panel('button', 'desktop-secondary desktop-load-retry', 'Retry with Balanced graphics');
   retry.type = 'button';
@@ -123,30 +122,34 @@ function buildDrive() {
   };
   byId('cancel-load').before(retry);
   const messages = {
-    engine: 'Starting the simulator and reading your local radio library.',
-    world: 'Reading the selected map and preparing the starting location.',
-    vehicle: 'Preparing your selected vehicle and the traffic fleet.',
-    terrain: 'Preparing roads, weather and scenery around your starting point.',
-    finalize: 'Starting the camera and drawing the first frame.',
+    engine: 'Starting the GT 1:1 simulator and reading your local radio library.',
+    world: 'Reading the selected 1:1 map and preparing your starting location.',
+    vehicle: 'Preparing your vehicle, cockpit instrumentation, and traffic fleet.',
+    terrain: 'Streaming elevation, roads, water, and skyline scenery around your position.',
+    finalize: 'Calibrating cameras and rendering the first frame.',
     failed: 'Return to Settings and try Balanced graphics at 720p. Make sure hardware acceleration and WebGL 2 are available.',
   };
 
   function syncSession() {
-    const track = drive.querySelector('[data-track].selected')?.dataset.track;
-    const selectedMap = track === 'japan' ? byId('japanRegion').value : track === 'usa' ? 'manhattan' : track;
-    const image = new URL(maps[selectedMap] ?? maps.manhattan, document.baseURI).href;
-    hero.dataset.mapType = track === 'usa' || track === 'manhattan' || track === 'japan' ? 'map' : 'circuit';
+    const track = drive.querySelector('[data-track].selected')?.dataset.track || 'usa';
+    const selectedMap = maps[track] ? track : 'usa';
+    const image = new URL(maps[selectedMap], document.baseURI).href;
+    hero.dataset.mapType = 'editorial';
     hero.style.setProperty('--desktop-location', `url("${image}")`);
     art.style.backgroundImage = `url("${image}")`;
     byId('desktop-vehicle-name').textContent = byId('car-name').textContent;
+    byId('desktop-daylight').textContent = selectedText('daylight');
     byId('desktop-weather').textContent = selectedText('weather');
+    byId('desktop-traffic').textContent = selectedText('traffic');
     byId('desktop-resolution').textContent = selectedText('resolution');
   }
   const locationObserver = new MutationObserver(syncSession);
   for (const id of ['drive-region', 'car-name']) {
     locationObserver.observe(byId(id), { childList: true, characterData: true, subtree: true });
   }
-  for (const id of ['japanRegion', 'resolution', 'weather']) byId(id).addEventListener('change', syncSession);
+  for (const id of ['japanRegion', 'resolution', 'weather', 'daylight', 'traffic']) {
+    byId(id).addEventListener('change', syncSession);
+  }
   syncSession();
 
   let currentStage = 0;
@@ -155,7 +158,7 @@ function buildDrive() {
     const index = steps.indexOf(stage);
     if (index !== -1) currentStage = index;
     loading.dataset.stage = stage;
-    identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : 'Session loading';
+    identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : 'GT 1:1 · Loading World';
     byId('desktop-load-vehicle').textContent = byId('car-name').textContent;
     byId('loading-note').textContent = messages[stage];
     retry.hidden = stage !== 'failed';

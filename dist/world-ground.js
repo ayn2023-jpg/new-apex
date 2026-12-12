@@ -10,18 +10,32 @@ export function groundDetail(material,wet){
     s.fragmentShader='varying vec3 closePos;varying float rangeM;varying vec3 worldN;uniform float groundWet;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
       vec3 terrainN=normalize(cross(dFdx(closePos),dFdy(closePos)));
       vec3 weights=pow(abs(terrainN),vec3(4.));weights/=max(.0001,weights.x+weights.y+weights.z);
-      vec3 grain=fract(sin(vec3(dot(floor(closePos.yz*11.),vec2(17.3,41.7)),dot(floor(closePos.xz*12.),vec2(21.9,51.2)),dot(floor(closePos.xy*11.),vec2(73.2,13.5))))*4375.54);
-      vec3 fineGrain=fract(sin(vec3(dot(floor(closePos.yz*34.),vec2(31.1,67.3)),dot(floor(closePos.xz*36.),vec2(47.2,19.8)),dot(floor(closePos.xy*34.),vec2(53.7,29.1))))*3179.4);
-      float closeMask=1.-smoothstep(32.,95.,rangeM);
-      float microMask=1.-smoothstep(10.,38.,rangeM);
-      float detailNoise=dot(grain-.5,weights)*closeMask*.75+dot(fineGrain-.5,weights)*microMask*.25;
+      vec3 grain=fract(sin(vec3(dot(floor(closePos.yz*10.),vec2(17.3,41.7)),dot(floor(closePos.xz*11.),vec2(21.9,51.2)),dot(floor(closePos.xy*10.),vec2(73.2,13.5))))*4375.54);
+      vec3 fineGrain=fract(sin(vec3(dot(floor(closePos.yz*36.),vec2(31.1,67.3)),dot(floor(closePos.xz*38.),vec2(47.2,19.8)),dot(floor(closePos.xy*36.),vec2(53.7,29.1))))*3179.4);
+      float closeMask=1.-smoothstep(38.,135.,rangeM);
+      float microMask=1.-smoothstep(12.,48.,rangeM);
+      float detailNoise=dot(grain-.5,weights)*closeMask*.72+dot(fineGrain-.5,weights)*microMask*.28;
       float slope=1.-clamp(abs(worldN.y),0.,1.);
-      // Subtle strata/rock contrast on steep canyon walls and hillsides
-      float strata=sin(closePos.y*2.4+sin(closePos.x*.09)*1.7)*.5+.5;
-      diffuseColor.rgb*=1.+detailNoise*.20-slope*.12*(1.-strata*.75);
-      diffuseColor.rgb*=1.-groundWet*.14;
-    `).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(detailNoise*.11,0.,detailNoise*.065));')
-      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.32,groundWet*.65);');
+      // Detect vegetated/grass pixels in linear color space and enrich with natural meadow variation & lawn blade texture
+      float lum=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+      float greenness=smoothstep(.003,.042,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b*1.02))*smoothstep(.015,.08,lum)*(1.-smoothstep(.45,.78,lum));
+      float meadowWave=sin(closePos.x*.052+sin(closePos.z*.039)*1.6)*cos(closePos.z*.048-sin(closePos.x*.035)*1.4);
+      float turfBlade=sin(closePos.x*9.2+grain.y*5.2)*cos(closePos.z*9.2+fineGrain.y*4.8);
+      vec3 richTurf=mix(vec3(.028,.072,.016),vec3(.062,.118,.026),meadowWave*.5+.5);
+      vec3 warmSoil=vec3(.082,.058,.034);
+      vec3 grassTone=mix(richTurf,warmSoil,smoothstep(.24,.62,slope)*.55);
+      diffuseColor.rgb*=mix(.86,.95,smoothstep(.04,.22,lum));
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.48+grassTone*.56,greenness*(.48+.24*closeMask));
+      diffuseColor.rgb*=1.+greenness*turfBlade*.095*microMask;
+      // Layered sedimentary rock strata on steep canyon walls and coastal cliffs (linear RGB)
+      float strata=sin(closePos.y*2.2+sin(closePos.x*.075+closePos.z*.06)*2.1)*.5+.5;
+      vec3 rockCol=mix(vec3(.095,.078,.062),vec3(.195,.148,.105),strata);
+      float cliffMask=smoothstep(.24,.62,slope);
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.52+rockCol*.50,cliffMask*.68);
+      diffuseColor.rgb*=1.+detailNoise*.24;
+      diffuseColor.rgb*=1.-groundWet*.18;
+    `).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(detailNoise*.13+greenness*turfBlade*.05*microMask,0.,detailNoise*.085));')
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.96,greenness*.65*(1.-groundWet));roughnessFactor=mix(roughnessFactor,.30,groundWet*.68);');
   };
 }
 // Semantic classes use the actual ESA categorical raster; highway labels and

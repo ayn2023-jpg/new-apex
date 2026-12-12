@@ -228,12 +228,6 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
     }
     media.panel.add(keys);
   }
-  if(layout!=='fleet'){
-    const brow=new THREE.Mesh(bezel(gw*1.08,.024,.010,.085,.006),housing);
-    brow.position.set(0,gh*.5+.012,-.038);
-    brow.rotation.x=.14;
-    gauges.panel.add(brow);
-  }
   if(details){
     const fascia=new THREE.Group();
     fascia.position.set(mediaPos.x,mediaPos.y,mediaPos.z+.036);

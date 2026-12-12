@@ -21,8 +21,8 @@ const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
 const settingsKey='apex-weather-settings-v2';
 const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'usa',car:'vesper',mode:'free',spawn:'5'};
-const locations=[usa,manhattan,japan,...tracks];
-const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
+const locations=[usa,manhattan,japan];
+const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:cityDistricts.map((_,i)=>String(i+1))};
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key))||{}; }
   catch { return {}; }
@@ -133,41 +133,40 @@ function selectTrack(id) {
   $('city-options').hidden=id!=='manhattan';
   $('sapporo-options').hidden=id!=='japan';
   const selection=id==='japan'?activeJapan():locations.find(place=>place.id===id);
-  $('drive-region').textContent=id==='manhattan'?'New York':selection.name;
+  $('drive-region').textContent=id==='manhattan'?'New York City':selection.name;
   $('drive-location').textContent=selection.name;
-  $('drive-eyebrow').textContent=id==='usa'?'Live United States open world':id==='japan'?'Japan open world':id==='manhattan'?'New York City open world':selection.kind;
-  $('drive-intro').textContent=id==='usa'?'Explore live 3D US terrain, coastlines, highways, and city skylines. Press M anytime to open the live atlas and travel anywhere.':
-    id==='japan'?'Explore seven surveyed cities and towns. Use the city selector here or travel from the map while driving.':
-    id==='manhattan'?'Drive all five boroughs in one map. Cross the Verrazzano Narrows or take off from JFK and LaGuardia.':selection.tag;
+  $('drive-eyebrow').textContent=id==='usa'?'Live 1:1 United States open world':id==='japan'?'1:1 Japan open world':'1:1 New York City open world';
+  $('drive-intro').textContent=id==='usa'?'Stream real-scale US coastlines, highways, bridges, and city skylines with moving ocean water and smart traffic. Press M anytime to open the live atlas.':
+    id==='japan'?'Explore seven surveyed Japanese cities and coastal towns. Choose your starting region here or travel from the map while driving.':
+    'Drive all five boroughs at true scale — Manhattan avenues, harbor bridges, animated waterways, and active flights at JFK and LaGuardia.';
   for(const btn of document.querySelectorAll('[data-mode]')) {
     btn.disabled=city&&btn.dataset.mode==='trial';
-    btn.title=btn.disabled?'Time Trial is available on the three closed circuits.':'';
   }
   if(city&&preferences.mode==='trial') setMode('free');
   for (const el of document.querySelectorAll('[data-track]')) {
     const active=el.dataset.track===id;
     el.classList.toggle('selected',active);
     el.setAttribute('aria-pressed',active);
-    el.querySelector('em').textContent=active?'Selected':locations.find(place=>place.id===el.dataset.track).tag;
+    el.querySelector('em').textContent=active?'Active World':el.dataset.track==='usa'?'Live 1:1':el.dataset.track==='manhattan'?'5 Boroughs':'7 Regions';
   }
   persist();
 }
+const mapHeroArt={usa:'url(assets/maps/usa-hero.jpg)',manhattan:'url(assets/maps/nyc-hero.jpg)',japan:'url(assets/maps/japan-hero.jpg)'};
+const mapKindLabels={usa:'LIVE 1:1 STREAM',manhattan:'FIVE BOROUGHS',japan:'SEVEN CITIES'};
+const mapDescriptions={usa:'Coast-to-coast highways, coastlines & skylines',manhattan:'Manhattan avenues, harbor bridges, JFK & LGA',japan:'Sapporo and six surveyed cities & towns'};
 for (const spec of locations) {
   const btn=document.createElement('button');
-  btn.className='track-card';
+  btn.className='track-card city-card';
   btn.dataset.track=spec.id;
-  const city=spec===manhattan||spec===japan||spec===usa;
-  btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':city?'url(assets/manhattan/map.webp)':`url(assets/${spec.id}.jpg)`);
-  if(city)btn.classList.add('city-card');
-  const description=spec===usa?'Stream terrain, streets and buildings by GPS':spec===japan?'Sapporo and six more locations':city?'Five boroughs · JFK · LaGuardia':`${(courses.get(spec.id).length/1000).toFixed(2)} km · ${spec.tag}`;
-  btn.innerHTML=`<span><span class="track-kind">${spec.kind}</span><strong>${spec.name}</strong><small>${description}</small></span><em></em>`;
+  btn.style.setProperty('--art',mapHeroArt[spec.id]??mapHeroArt.usa);
+  btn.innerHTML=`<span><span class="track-kind">${mapKindLabels[spec.id]??spec.kind}</span><strong>${spec.name}</strong><small>${mapDescriptions[spec.id]??spec.tag}</small></span><em></em>`;
   btn.addEventListener('click',()=>selectTrack(spec.id));
   $('track-list').append(btn);
 }
 refreshJapan();
 selectTrack(preferences.track);
 $('japanRegion').onchange=()=>{preferences.japanRegion=$('japanRegion').value;preferences.sapporoSpawn='5';refreshJapan();selectTrack('japan');};
-$('open-japan').onclick=()=>{
+if($('open-japan'))$('open-japan').onclick=()=>{
   if(preferences.track!=='japan'){preferences.sapporoSpawn='5';refreshJapan();}
   selectTrack('japan');$('japanRegion').focus();
 };

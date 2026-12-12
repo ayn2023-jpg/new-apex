@@ -1228,11 +1228,11 @@ function makeTileTrees(tile,data,quality,mats,course,debris) {
 }
 const waterTint=`
   vec3 harborColor(float shoreDepth){
-    vec3 deep=vec3(.019,.065,.087);
-    vec3 shallows=vec3(.087,.167,.135);
-    vec3 sandTint=vec3(.155,.207,.159);
+    vec3 deep=vec3(.015,.072,.118);
+    vec3 shallows=vec3(.085,.225,.205);
+    vec3 sandTint=vec3(.165,.235,.190);
     vec3 water=mix(shallows,deep,smoothstep(1.,15.,shoreDepth));
-    return mix(water,sandTint,(1.-smoothstep(.2,3.4,shoreDepth))*.71);
+    return mix(water,sandTint,(1.-smoothstep(.2,3.4,shoreDepth))*.68);
   }
 `;
 
@@ -1300,32 +1300,34 @@ function makeRiver(mood,env,data) {
           if(uv.x>=0.&&uv.y>=0.&&uv.x<=1.&&uv.y<=1.)depth=texture2D(shoreMap,vec2(uv.x,1.-uv.y)).r*63.75;
         #endif
         float range=length(cameraPosition-vRiver);
-        vec2 slope=wake(p,vec2(.78,.626),.17,clock*.91)*.091
-           +wake(p,vec2(-.48,.876),.33,clock*1.32)*.065
-           +wake(p,vec2(.945,-.327),.67,clock*1.77)*.043
-           +wake(p,vec2(-.868,-.495),1.46,clock*2.15)*.027;
-        slope+=wake(p,vec2(.302,-.953),4.3,clock*6.2)*.018;
-        slope+=wake(p,vec2(.215,.977),10.9,clock*12.4)*(.012+wetness*.029);
-        slope*=1.-smoothstep(940.,6300.,range);
-        float current=sin(dot(p,vec2(.068,.043))+sin(p.y*.038)*1.8-clock*.53);
-        float crosswind=sin(dot(p,vec2(.036,-.093))+current*.85-clock*.37);
-        float wide=(current*.036+crosswind*.022)*(1.-smoothstep(900.,4200.,range));
+        vec2 flow=vec2(cos(p.y*.004+clock*.03),sin(p.x*.004-clock*.025))*clock*1.1;
+        vec2 fp=p+flow;
+        vec2 slope=wake(fp,vec2(.78,.626),.17,clock*1.25)*.115
+           +wake(fp,vec2(-.48,.876),.33,clock*1.75)*.082
+           +wake(fp,vec2(.945,-.327),.67,clock*2.25)*.055
+           +wake(fp,vec2(-.868,-.495),1.46,clock*2.75)*.034;
+        slope+=wake(fp,vec2(.302,-.953),4.3,clock*7.2)*.022;
+        slope+=wake(fp,vec2(.215,.977),10.9,clock*13.8)*(.015+wetness*.032);
+        slope*=1.-smoothstep(1100.,7500.,range);
+        float current=sin(dot(p,vec2(.062,.041))+sin(p.y*.035)*1.9-clock*.78);
+        float crosswind=sin(dot(p,vec2(.034,-.089))+current*.88-clock*.54);
+        float wide=(current*.048+crosswind*.030)*(1.-smoothstep(1100.,5200.,range));
         vec3 salt=harborColor(depth);
-        vec3 N=normalize(vec3(slope.x*1.35,1.,slope.y*1.35));
+        vec3 N=normalize(vec3(slope.x*1.45,1.,slope.y*1.45));
         vec3 V=normalize(cameraPosition-vRiver);
         float NoV=clamp(dot(N,V),0.001,1.);
-        float fres=0.025+0.975*pow(1.-NoV,4.6);
+        float fres=0.025+0.975*pow(1.-NoV,4.5);
         vec3 R=reflect(-V,N);
-        vec3 skyRefl=mix(horizon*.94,zenith*1.12,pow(clamp(R.y,0.,1.),.55));
+        vec3 skyRefl=mix(horizon*.96,zenith*1.15,pow(clamp(R.y,0.,1.),.52));
         vec3 H=normalize(sunDir+V);
         float NoH=max(0.,dot(N,H));
-        vec3 sunGlint=sunColor*(pow(NoH,340.)*2.1+pow(NoH,36.)*.28)*(1.-nightAmount*.92)*(1.-wetness*.60);
-        float faces=clamp(.98+dot(slope,vec2(1.24,.84))+wide,.67,1.30);
-        vec3 color=mix(salt*faces,skyRefl,clamp(fres*.82+.08,0.,1.))+sunGlint;
-        float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
-        float shoreFoam=exp(-depth*.23)*smoothstep(.66,1.,ripple)*smoothstep(-.29,.74,crosswind)*.52;
-        float breaking=smoothstep(.10,.25,dot(slope,vec2(.87,.49)))*smoothstep(.37,.91,current)*(.17+wetness*.20);
-        float foam=(shoreFoam+breaking)*(1.-smoothstep(260.,1580.,range));
+        vec3 sunGlint=sunColor*(pow(NoH,380.)*2.6+pow(NoH,38.)*.35)*(1.-nightAmount*.92)*(1.-wetness*.58);
+        float faces=clamp(.98+dot(slope,vec2(1.32,.92))+wide,.66,1.34);
+        vec3 color=mix(salt*faces,skyRefl,clamp(fres*.84+.08,0.,1.))+sunGlint;
+        float ripple=sin(depth*.92-clock*1.55+sin(p.x*.095+p.y*.103)*1.42);
+        float shoreFoam=exp(-depth*.23)*smoothstep(.60,1.,ripple)*smoothstep(-.29,.74,crosswind)*.60;
+        float breaking=smoothstep(.095,.23,dot(slope,vec2(.87,.49)))*smoothstep(.32,.88,current)*(.22+wetness*.24);
+        float foam=(shoreFoam+breaking)*(1.-smoothstep(320.,2200.,range));
         float along=dot(q,travel),behind=max(0.,-along);
         float across=abs(dot(q,vec2(travel.y,-travel.x)));
         behind=max(0.,behind-boatSize*.36);
@@ -1376,17 +1378,17 @@ function makeRiver(mood,env,data) {
           if(local)depth=texture2D(shoreMap,vec2(uv.x,1.-uv.y)).r*63.75;
         #endif
         float distanceToCamera=length(cameraPosition-vRiver);
-        float swell=sin(dot(p,vec2(.037,.022))+sin(dot(p,vec2(-.012,.015)))*1.8+clock*.42);
-        float wind=sin(dot(p,vec2(.015,-.043))+sin(dot(p,vec2(.018,.01)))*1.6-clock*.34);
-        float tide=sin(p.x*.0029-p.y*.0042+clock*.056);
-        float variation=(swell*.039+wind*.026)*(1.-smoothstep(440.,4400.,distanceToCamera))+tide*.044;
+        float swell=sin(dot(p,vec2(.035,.022))+sin(dot(p,vec2(-.012,.015)))*1.8+clock*.68);
+        float wind=sin(dot(p,vec2(.015,-.041))+sin(dot(p,vec2(.018,.01)))*1.6-clock*.52);
+        float tide=sin(p.x*.0029-p.y*.0042+clock*.095);
+        float variation=(swell*.055+wind*.038)*(1.-smoothstep(520.,5600.,distanceToCamera))+tide*.056;
         vec3 waterColor=harborColor(depth);
-        float foamLine=sin(depth*.69-clock*.96+wind*.6);
-        float wash=(1.-smoothstep(1.3,10.4,depth))*smoothstep(.65,.95,foamLine)*
-          smoothstep(-.12,.65,swell)*(1.-smoothstep(360.,4200.,distanceToCamera));
-        waterColor=mix(waterColor,vec3(.46,.58,.50),wash*.40);
+        float foamLine=sin(depth*.69-clock*1.35+wind*.65);
+        float wash=(1.-smoothstep(1.3,10.8,depth))*smoothstep(.60,.94,foamLine)*
+          smoothstep(-.12,.65,swell)*(1.-smoothstep(420.,4800.,distanceToCamera));
+        waterColor=mix(waterColor,vec3(.56,.68,.64),wash*.46);
         float haze=smoothstep(horizonDistance*.15,horizonDistance,distanceToCamera);
-        vec3 color=waterColor*(1.+variation)*(1.-nightAmount*.56-wetness*.12);
+        vec3 color=waterColor*(1.+variation)*(1.-nightAmount*.54-wetness*.12);
         if(regionalEnabled>.5&&!local){
           vec2 ruv=(p-regionalFrame.xy)/regionalFrame.zw;
           if(all(greaterThanEqual(ruv,vec2(0.)))&&all(lessThanEqual(ruv,vec2(1.)))){
@@ -1496,7 +1498,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   scene.environment=reflections.texture;
   const baseFog=new THREE.Color(mood.sky[1]),wetFog=new THREE.Color(night?0x334c60:0x8c999f),denseFog=new THREE.Color(night?0x64717c:0xb1bbc2);
   scene.background=baseFog.clone();
-  scene.fog=new THREE.Fog(baseFog,40,2450);
+  scene.fog=new THREE.Fog(baseFog,60,3200);
   const {sky,uni}=makeSky(mood,quality,night,14300);
   const dayHorizon=new THREE.Color(0xb0c8d7),duskHorizon=new THREE.Color(0xc28570),nightHorizon=new THREE.Color(0x29394f);
   const daySky=new THREE.Color(0x457fae),nightSky=new THREE.Color(0x0b142c);

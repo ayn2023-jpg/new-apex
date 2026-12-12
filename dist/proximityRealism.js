@@ -81,35 +81,36 @@ export function worldMaterials(roofs){
     float angle=atan(reflected.z,reflected.x);
     vec2 facingUV=vec2(angle*.72+variation,reflected.y*.67+.3);
     vec3 reflectedCity=texture2D(glassMap,facingUV).rgb;
-    vec3 glassTint=mix(vec3(.34,.52,.66),vec3(.62,.66,.60),variation);
-    vec3 skyReflect=mix(uHorizon*.75,vec3(.22,.40,.64),smoothstep(0.,.75,max(0.,reflected.y)));
-    float sunGlint=pow(max(0.,dot(reflected,uSunDir)),48.)*(1.-dark)*.65;
-    vec3 reflection=(reflectedCity*.72+skyReflect*.52)*glassTint+uSunColor*sunGlint;
-    vec3 glazing=mix(room*.48,reflection,(.50+.42*grazing)*(.82+.18*tower))*(1.-dark*.64);
+    vec3 glassTint=mix(mix(vec3(.24,.46,.66),vec3(.56,.52,.44),step(.5,variation)),vec3(.28,.52,.48),smoothstep(.65,.95,variation));
+    vec3 skyReflect=mix(uHorizon*.82,vec3(.20,.42,.68),smoothstep(0.,.75,max(0.,reflected.y)));
+    float sunGlint=pow(max(0.,dot(reflected,uSunDir)),56.)*(1.-dark)*.88;
+    vec3 reflection=(reflectedCity*.78+skyReflect*.56)*glassTint+uSunColor*sunGlint;
+    vec3 glazing=mix(room*.46,reflection,(.54+.42*grazing)*(.84+.16*tower))*(1.-dark*.60);
     float spandrel=(1.-smoothstep(.035,.078+aa.y,border.y))*tower;
-    wall=mix(wall,glassTint*.34,spandrel);
+    wall=mix(wall,glassTint*.32,spandrel);
     float curtain=float(curtainWall);
     float ribbons=float(ribbonBlock);
-    vec3 blueGlass=mix(vec3(.11,.24,.32),vec3(.30,.46,.55),reflectedCity.r);
-    glazing=mix(glazing,(blueGlass*(.65+.55*max(0.,reflected.y))+uSunColor*sunGlint*.8)*(1.-dark*.72),curtain*.52);
-    wall=mix(wall,glazing*.82,curtain*.88);
-    wall=mix(wall,vec3(.24,.26,.27),ribbons*.62);
+    vec3 blueGlass=mix(vec3(.09,.22,.34),vec3(.28,.48,.62),reflectedCity.r);
+    glazing=mix(glazing,(blueGlass*(.68+.58*max(0.,reflected.y))+uSunColor*sunGlint*.92)*(1.-dark*.68),curtain*.56);
+    wall=mix(wall,glazing*.86,curtain*.90);
+    wall=mix(wall,vec3(.22,.24,.26),ribbons*.64);
     float floorBand=1.-smoothstep(.04,.085+aa.y,border.y);
-    wall+=floorBand*(ribbons*.12+curtain*.04);
+    float pilaster=1.-smoothstep(.02,.075+aa.x,border.x);
+    wall+=floorBand*(ribbons*.13+curtain*.05)+pilaster*(float(stoneBlock)*.07);
     if(rows||loft)wall*=mix(vec3(.74,.44,.32),vec3(1.16,.84,.64),variation);
-    if(stoneBlock)wall*=mix(vec3(.82,.73,.60),vec3(1.14,1.09,1.00),variation);
-    if(house)wall=mix(vec3(.36,.44,.45),vec3(.74,.62,.47),variation)*(.72+.28*smoothstep(.0,.16,fract(heightAboveStreet*5.6)));
+    if(stoneBlock)wall*=mix(vec3(.82,.74,.62),vec3(1.14,1.09,1.01),variation);
+    if(house)wall=mix(vec3(.36,.44,.45),vec3(.76,.64,.50),variation)*(.72+.28*smoothstep(.0,.16,fract(heightAboveStreet*5.6)));
     if(shed)wall=mix(vec3(.44,.47,.46),vec3(.52,.41,.31),variation)*(.84+.16*cos(wallMeters.x*35.)*(1.-smoothstep(.04,.20,fwidth(wallMeters.x))));
     float bar=loft?min(abs(fract(uv.x*3.)-.5),abs(uv.y-.56)):abs(uv.x-.5);
     float mullion=(1.-smoothstep(.009,.009+aa.x,bar))*float(!shed&&!curtainWall);
-    glazing=mix(glazing,wall*.32,mullion*.85);
-    glazing=mix(glazing,wall*(.40+.22*max(0.,dot(ray,n))),jamb*.88);
-    // Ground-floor architectural base & storefront framing
-    if(shop)wall*=mix(.48,.94,smoothstep(.08,.22,uv.y));
-    float floorDirt=1.-smoothstep(0.,1.5,heightAboveStreet);
-    vec3 side=mix(wall*(1.-floorDirt*.24),glazing,pane);
+    glazing=mix(glazing,wall*.30,mullion*.88);
+    glazing=mix(glazing,wall*(.38+.24*max(0.,dot(ray,n))),jamb*.88);
+    // Ground-floor architectural base & warm sunlit storefront framing
+    if(shop)wall*=mix(.46,.95,smoothstep(.08,.22,uv.y));
+    float floorDirt=1.-smoothstep(0.,1.7,heightAboveStreet);
+    vec3 side=mix(wall*(1.-floorDirt*.26),glazing,pane);
     float seam=max(1.-smoothstep(.006,.017+aa.x,border.x),1.-smoothstep(.006,.021+aa.y,border.y));
-    side=mix(side,vec3(.24,.27,.28),tower*seam*.62);
+    side=mix(side,vec3(.20,.23,.26),tower*seam*.66);
     vec2 roofUV=vec2(roomPos.x/footprintSpan,1.-roomPos.z/footprintSpan);
     vec4 photo=texture2D(roofAtlas,roofUV);
     vec2 subTile=roomPos.xz/footprintSpan*16.;
@@ -117,13 +118,13 @@ export function worldMaterials(roofs){
       vec2 detailUV=subTile*.25;vec4 detail=texture2D(roofDetail,vec2(detailUV.x,1.-detailUV.y));
       photo=mix(photo,detail,detail.a);
     }
-    vec3 shingle=mix(vec3(.22,.20,.19),vec3(.38,.27,.21),variation)*(.86+.14*fract(sin(dot(floor(roomPos.xz*4.),vec2(12.9,78.2)))*4375.5));
+    vec3 shingle=mix(vec3(.22,.20,.19),vec3(.40,.28,.21),variation)*(.86+.14*fract(sin(dot(floor(roomPos.xz*4.),vec2(12.9,78.2)))*4375.5));
     vec3 baseRoof=house?shingle:vec3(.26+.16*variation)*(.84+.28*stone.r);
     vec3 roofing=mix(baseRoof,photo.rgb,photo.a*(house?.35:.90));
     diffuseColor.rgb*=mix(side,roofing,smoothstep(.42,.82,n.y));
-    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,mix(.18,.11,curtain),pane);')
-      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(.06,mix(.42,.72,curtain),pane);')
-      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*(step(.58,seed)*room*2.7+float(shop)*vec3(1.,.72,.38)*.42);');
+    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,mix(.16,.09,curtain),pane);')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(.06,mix(.46,.78,curtain),pane);')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=pane*(dark*step(.54,seed)*room*2.8+float(shop)*vec3(1.,.74,.40)*(.12+.55*dark));');
   };
 
   const road=standard(0x3f434a,.86);
@@ -143,19 +144,19 @@ export function worldMaterials(roofs){
     .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize(normal+vec3((grain-.5)*.045*closeDetail,0.,(micro-.5)*.028*closeDetail));');
   };
 
-  // Hyper-realistic physically-inspired US water shader with live sun reflections,
-  // Beer-Lambert depth absorption, Gerstner ripples, organic shore foam, and horizon fog.
+  // Dynamic, visibly moving, variable US water shader with directional currents,
+  // multi-swell Gerstner waves, turquoise-to-sapphire depth scatter, living shore surf, & aerial clarity.
   const water=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,uniforms:common,
     vertexShader:`varying vec3 sea;varying vec2 localWater;uniform float time,wet;uniform vec2 origin;void main(){
       localWater=position.xz;vec4 wp=modelMatrix*vec4(position,1.);sea=wp.xyz;vec2 p=wp.xz+origin;
       float dist=length(cameraPosition-wp.xyz);
-      float damp=1.-smoothstep(180.,1400.,dist);
-      float a=dot(p,vec2(.32,.23))-time*1.45+sin(dot(p,vec2(-.095,.112))+time*.42)*.52;
-      float b=dot(p,vec2(-.28,.61))+time*2.05;
-      float c=dot(p,vec2(.78,-.41))-time*2.55;
-      float wave=(.12*sin(a)+.026*sin(2.*a+.45)+.065*sin(b)+.028*sin(c))*(1.+wet*.65)*damp;
+      float damp=1.-smoothstep(220.,2200.,dist);
+      float a=dot(p,vec2(.28,.21))-time*1.85+sin(dot(p,vec2(-.085,.104))+time*.55)*.62;
+      float b=dot(p,vec2(-.26,.54))+time*2.35;
+      float c=dot(p,vec2(.72,-.39))-time*3.05;
+      float wave=(.18*sin(a)+.042*sin(2.*a+.45)+.095*sin(b)+.042*sin(c))*(1.+wet*.65)*damp;
       wp.y+=wave;
-      wp.xz+=vec2(.09,.06)*cos(a)*damp;
+      wp.xz+=vec2(.13,.09)*cos(a)*damp;
       gl_Position=projectionMatrix*viewMatrix*wp;}`,
     fragmentShader:`varying vec3 sea;varying vec2 localWater;
     uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];
@@ -166,30 +167,36 @@ export function worldMaterials(roofs){
       vec2 p=sea.xz+origin;
       float viewDist=length(cameraPosition-sea);
       vec3 V=normalize(cameraPosition-sea);
-      // 5-octave directional wave normals with automatic distance anti-aliasing
-      vec2 wind=normalize(vec2(.82,.43));
+      // Variable directional current field so rivers, bays, and oceans visibly flow and shift
+      vec2 flow=vec2(cos(p.y*.0045+time*.04),sin(p.x*.0045-time*.035))*time*1.35;
+      vec2 fp=p+flow;
+      vec2 wind=normalize(vec2(.84,.46));
       vec2 n=vec2(0.);
-      float distAtten=1.-smoothstep(180.,2800.,viewDist);
-      for(int i=0;i<5;i++){
+      float distAtten=1.-smoothstep(320.,6400.,viewDist);
+      for(int i=0;i<6;i++){
         float fi=float(i);
-        float freq=.18+fi*fi*.21+.14*fi;
-        float speed=1.15+fi*.52;
-        float phase=dot(p,wind)*freq-time*speed+sin(dot(p,vec2(-wind.y,wind.x))*freq*.35)*.6;
-        float aa=1.-smoothstep(.42,2.2,fwidth(phase));
-        n+=wind*cos(phase)*(.088/(1.+fi*.95))*(1.+wet*.45)*aa;
-        wind=mat2(.64,-.77,.77,.64)*wind;
+        float freq=.14+fi*fi*.20+.15*fi;
+        float speed=1.45+fi*.68;
+        float phase=dot(fp,wind)*freq-time*speed+sin(dot(p,vec2(-wind.y,wind.x))*freq*.38+time*.45)*.72;
+        float aa=1.-smoothstep(.45,2.4,fwidth(phase));
+        n+=wind*cos(phase)*(.112/(1.+fi*.82))*(1.+wet*.45)*aa;
+        wind=mat2(.62,-.78,.78,.62)*wind;
       }
-      n*=distAtten*.9+.1;
+      // Broad moving surface swells visible from both road level and high aerial cameras
+      float broadSwell=sin(dot(p,vec2(.028,.019))-time*.72+sin(p.y*.012)*1.6);
+      float crossCurrent=sin(dot(p,vec2(-.018,.034))+time*.54+broadSwell*.85);
+      n+=vec2(broadSwell*.032,crossCurrent*.028)*(1.-smoothstep(900.,9500.,viewDist));
+      n*=distAtten*.85+.15;
       vec2 forward=vec2(sin(heading),cos(heading)),d=p-wake.xy;
       float behind=-dot(d,forward);
       float across=dot(d,vec2(forward.y,-forward.x));
       float wakeMask=smoothstep(0.,3.5,behind)*(1.-smoothstep(7.,68.,behind))*wake.z;
-      float ripple=sin(behind*1.75-time*4.2)*exp(-abs(across)*.22);
-      n+=forward*ripple*wakeMask*.16;
-      vec3 N=normalize(vec3(n.x,1.,n.y));
-      // Schlick Fresnel (F0 = 0.02 for realistic water)
+      float ripple=sin(behind*1.75-time*4.8)*exp(-abs(across)*.22);
+      n+=forward*ripple*wakeMask*.18;
+      vec3 N=normalize(vec3(n.x*1.18,1.,n.y*1.18));
+      // Schlick Fresnel (F0 = 0.024 for natural water)
       float NoV=clamp(dot(N,V),0.001,1.);
-      float fres=0.02+0.98*pow(1.-NoV,5.);
+      float fres=0.024+0.976*pow(1.-NoV,4.6);
       // Smooth chamfer shoreline depth sampling (0 at shore -> 1 deep)
       vec2 uv=clamp(localWater/tileSize,vec2(.004),vec2(.996));
       vec2 off=vec2(3.2/tileSize,0.);
@@ -198,117 +205,199 @@ export function worldMaterials(roofs){
          texture2D(coast,clamp(uv-off,vec2(.004),vec2(.996))).r+
          texture2D(coast,clamp(uv+off.yx,vec2(.004),vec2(.996))).r+
          texture2D(coast,clamp(uv-off.yx,vec2(.004),vec2(.996))).r)*.15);
-      // Beer-Lambert depth absorption: shallow coastal sand/teal -> rich deep marine blue
-      vec3 shallowCol=vec3(.095,.25,.24);
-      vec3 midCol=vec3(.024,.125,.165);
-      vec3 deepCol=vec3(.011,.048,.092);
-      vec3 waterBody=mix(shallowCol,midCol,smoothstep(.04,.35,deep));
-      waterBody=mix(waterBody,deepCol,smoothstep(.32,.95,deep));
-      // Subtle subsurface sunlit emerald scatter in wave crests
-      float sss=pow(max(0.,dot(V,-sunDir+N*.5)),3.)*max(0.,n.x+n.y+.3)*(1.-night)*.16;
-      waterBody+=vec3(.04,.18,.16)*sss;
+      // Rich variable coastal water palette: luminous turquoise shallows -> emerald mid -> deep sapphire
+      float patchVar=.5+.5*(broadSwell*.55+crossCurrent*.45);
+      vec3 shallowCol=mix(vec3(.095,.34,.33),vec3(.14,.38,.34),patchVar);
+      vec3 midCol=mix(vec3(.022,.16,.21),vec3(.036,.21,.24),patchVar);
+      vec3 deepCol=mix(vec3(.010,.058,.118),vec3(.016,.085,.148),patchVar);
+      vec3 waterBody=mix(shallowCol,midCol,smoothstep(.04,.38,deep));
+      waterBody=mix(waterBody,deepCol,smoothstep(.34,.92,deep));
+      // Sunlit turquoise subsurface scattering through translucent wave crests
+      float sss=pow(max(0.,dot(V,-sunDir+N*.55)),2.6)*max(0.,n.x+n.y+.38)*(1.-night)*.24;
+      waterBody+=vec3(.05,.24,.22)*sss;
       // Dynamic sky reflection matching live time-of-day sky dome
       vec3 R=reflect(-V,N);
       float reflY=clamp(R.y,0.,1.);
-      vec3 skyRefl=mix(horizonColor*.92,zenithColor*1.12,pow(reflY,.55));
-      skyRefl=mix(skyRefl,vec3(.02,.038,.072),night*.88);
-      vec3 color=mix(waterBody,skyRefl,clamp(fres*.92+.06,0.,1.));
-      // Dual-lobe solar specular reflection (sparkling glints + broad golden sheen)
+      vec3 skyRefl=mix(horizonColor*.95,zenithColor*1.16,pow(reflY,.52));
+      skyRefl=mix(skyRefl,vec3(.02,.042,.078),night*.88);
+      vec3 color=mix(waterBody,skyRefl,clamp(fres*.88+.07,0.,1.));
+      // Sparkling solar specular glints + broad golden shimmer path
       vec3 H=normalize(sunDir+V);
       float NoH=max(0.,dot(N,H));
-      float specTight=pow(NoH,420.)*2.4;
-      float specBroad=pow(NoH,44.)*.34;
-      color+=sunColor*(specTight+specBroad)*(1.-night*.92)*(1.-wet*.55);
-      // Organic breaking shoreline foam + boat V-wake foam
-      float shoreline=1.-smoothstep(.015,.22,deep);
-      float waveNoise=sin(p.x*.17+sin(p.y*.13)*1.6)*cos(p.y*.19-time*.45);
-      float surfBands=smoothstep(.25,.88,sin(deep*26.-time*2.1+waveNoise*2.2));
-      float edgeFoam=(1.-smoothstep(0.,.055,deep))*.65+shoreline*surfBands*.52;
-      float foam=edgeFoam*(1.-smoothstep(220.,1800.,viewDist));
+      float specTight=pow(NoH,460.)*3.1;
+      float specBroad=pow(NoH,42.)*.42;
+      color+=sunColor*(specTight+specBroad)*(1.-night*.92)*(1.-wet*.50);
+      // Living rolling shoreline surf bands + variable wind whitecaps + boat V-wake
+      float shoreline=1.-smoothstep(.015,.26,deep);
+      float waveNoise=sin(p.x*.15+sin(p.y*.12)*1.7)*cos(p.y*.17-time*.68);
+      float surfBands=smoothstep(.18,.86,sin(deep*28.-time*2.65+waveNoise*2.4));
+      float edgeFoam=(1.-smoothstep(0.,.06,deep))*.72+shoreline*surfBands*.62;
+      float foam=edgeFoam*(1.-smoothstep(320.,3200.,viewDist));
       foam+=(1.-smoothstep(.0,1.65,abs(abs(across)-max(0.,behind)*.25-1.35)))*wakeMask;
       for(int i=0;i<12;i++){
         float age=time-trail[i].z;
         if(age>=0.&&age<5.){
           float reach=length(p-trail[i].xy);
-          foam+=.20*trail[i].w*(1.-smoothstep(.3,1.7,abs(reach-age*2.4)))*(1.-age*.2);
+          foam+=.22*trail[i].w*(1.-smoothstep(.3,1.7,abs(reach-age*2.4)))*(1.-age*.2);
         }
       }
-      // Whitecaps on windy/rainy open water
-      float chop=smoothstep(.12,.24,length(n))*(.12+wet*.36)*smoothstep(.2,.6,deep)*(1.-smoothstep(160.,900.,viewDist));
-      foam=clamp(foam+chop,0.,1.);
-      vec3 foamCol=mix(vec3(.86,.91,.93),vec3(.96,.83,.72),sunset*.55)*(1.-night*.78);
-      color=mix(color*(1.-night*.70),foamCol,foam*.84);
+      // Animated whitecaps & wind-current streaks across open water
+      float chop=smoothstep(.11,.24,length(n))*(.18+wet*.38)*smoothstep(.18,.55,deep)*(1.-smoothstep(260.,1800.,viewDist));
+      float currentStreak=smoothstep(.76,.96,sin(dot(p,vec2(.045,-.032))-time*.95+broadSwell*2.2))*.09*smoothstep(.25,.7,deep);
+      foam=clamp(foam+chop+currentStreak,0.,1.);
+      vec3 foamCol=mix(vec3(.90,.95,.97),vec3(.98,.86,.75),sunset*.52)*(1.-night*.78);
+      color=mix(color*(1.-night*.68),foamCol,foam*.86);
       // Exponential atmospheric fog so distant water merges seamlessly with horizon
-      float fogFactor=1.-exp(-pow(viewDist*max(fogDensity,.000012),2.));
+      float fogFactor=1.-exp(-pow(viewDist*max(fogDensity,.000009),2.));
       vec3 fogCol=mix(horizonColor,vec3(.032,.048,.075),night);
       color=mix(color,fogCol,clamp(fogFactor,0.,1.));
-      float opacity=mix(.46,.985,smoothstep(0.,.55,deep));
-      opacity=mix(opacity,1.,clamp(fres*1.2+foam*.7+fogFactor,0.,1.));
+      float opacity=mix(.48,.985,smoothstep(0.,.52,deep));
+      opacity=mix(opacity,1.,clamp(fres*1.2+foam*.75+fogFactor,0.,1.));
       gl_FragColor=vec4(color,opacity);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`});
 
-  const white=standard(0xf2f0e6,.64);white.polygonOffset=true;white.polygonOffsetFactor=-3;white.polygonOffsetUnits=-3;
-  const yellow=standard(0xebb948,.70);yellow.polygonOffset=true;yellow.polygonOffsetFactor=-3;yellow.polygonOffsetUnits=-3;
+  const white=standard(0xf5f4ec,.58);white.polygonOffset=true;white.polygonOffsetFactor=-3;white.polygonOffsetUnits=-3;
+  const yellow=standard(0xf0bd45,.64);yellow.polygonOffset=true;yellow.polygonOffsetFactor=-3;yellow.polygonOffsetUnits=-3;
+  const sidewalk=standard(0xb9b4a8,.88,.04);
+  sidewalk.polygonOffset=true;sidewalk.polygonOffsetFactor=-1;sidewalk.polygonOffsetUnits=-1;
+  sidewalk.onBeforeCompile=s=>{
+    s.vertexShader='varying vec3 swPos;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nswPos=position;');
+    s.fragmentShader='varying vec3 swPos;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float slab=max(1.-smoothstep(.02,.05,abs(fract(swPos.x*.52)-.5)),1.-smoothstep(.02,.05,abs(fract(swPos.z*.52)-.5)));
+      float speckle=fract(sin(dot(floor(swPos.xz*18.),vec2(12.9,78.2)))*4375.5);
+      diffuseColor.rgb*=(.92+.11*speckle)*(1.-slab*.14);
+    `);
+  };
   return {
-    building,water,road,
+    building,water,road,sidewalk,
     roofVent:standard(0x42484d,.80,.18),
     spire:standard(0xb9c2c8,.32,.78),
     woodTank:standard(0x70553e,.88,.04),
     white,
     yellow,
-    trim:standard(0x989386,.82,.08),
+    trim:standard(0x9b9588,.84,.08),
     common
   };
+}
+
+function makeGrassTexture(){
+  const c=document.createElement('canvas');c.width=128;c.height=128;
+  const ctx=c.getContext('2d');
+  ctx.clearRect(0,0,128,128);
+  for(let i=0;i<26;i++){
+    const bx=12+i*4.2+Math.sin(i*3.7)*3;
+    const h=54+Math.abs(Math.sin(i*2.1))*62;
+    const lean=(Math.sin(i*4.3))*20;
+    const grad=ctx.createLinearGradient(bx,128,bx+lean,128-h);
+    grad.addColorStop(0,'#243b18');
+    grad.addColorStop(0.55,'#3f6327');
+    grad.addColorStop(1,'#678c3a');
+    ctx.strokeStyle=grad;
+    ctx.lineWidth=3.6;
+    ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(bx,128);
+    ctx.quadraticCurveTo(bx+lean*.45,128-h*.55,bx+lean,128-h);
+    ctx.stroke();
+  }
+  const tex=new T.CanvasTexture(c);
+  tex.colorSpace=T.SRGBColorSpace;
+  return tex;
 }
 
 export function detailBubble(scene){
   const root=new T.Group();scene.add(root);
   const parts=[];
-  function pool(geometry,color,max,roughness=.85,metalness=0){
-    const mat=new T.MeshStandardMaterial({color,roughness,metalness});
+  function pool(geometry,color,max,roughness=.85,metalness=0,extra=null){
+    const mat=new T.MeshStandardMaterial({color,roughness,metalness,...(extra??{})});
     const mesh=new T.InstancedMesh(geometry,mat,max);mesh.count=0;mesh.frustumCulled=false;
     root.add(mesh);parts.push(mesh);return mesh;
   }
   function cast(list){
     const geometry=mergeGeometries(list);for(const part of list)part.dispose();return geometry;
   }
-  // Multi-cluster botanical tree crown, branched oak trunk, organic layered shrub, and tufted grass blades
+  // 1. Temperate multi-cluster broadleaf oaks & maples
   const crowns=pool(cast([
-    new T.IcosahedronGeometry(.78,1).scale(1.12,.76,1.04).translate(0,.22,0),
-    new T.IcosahedronGeometry(.62,1).scale(1.06,.72,.96).translate(.54,-.08,.26),
-    new T.IcosahedronGeometry(.58,1).scale(.98,.74,1.08).translate(-.50,-.05,.32),
-    new T.IcosahedronGeometry(.60,1).scale(1.04,.70,1.00).translate(.18,-.12,-.52),
-    new T.IcosahedronGeometry(.54,1).scale(.96,.72,.94).translate(-.38,-.14,-.38),
-    new T.IcosahedronGeometry(.48,1).scale(.92,.68,.92).translate(.05,.62,.04),
-  ]),0xffffff,1400,.92);
+    new T.IcosahedronGeometry(.82,1).scale(1.14,.74,1.06).translate(0,.22,0),
+    new T.IcosahedronGeometry(.64,1).scale(1.08,.70,.98).translate(.56,-.06,.28),
+    new T.IcosahedronGeometry(.60,1).scale(.98,.74,1.10).translate(-.52,-.04,.34),
+    new T.IcosahedronGeometry(.62,1).scale(1.06,.68,1.02).translate(.18,-.10,-.54),
+    new T.IcosahedronGeometry(.56,1).scale(.96,.72,.94).translate(-.40,-.12,-.40),
+    new T.IcosahedronGeometry(.52,1).scale(.94,.66,.94).translate(.05,.66,.04),
+  ]),0xffffff,1600,.90);
   const trunks=pool(cast([
-    new T.CylinderGeometry(.14,.28,1,7),
+    new T.CylinderGeometry(.13,.27,1,7),
     new T.CylinderGeometry(.06,.11,.46,5).rotateZ(.48).translate(.16,.44,.04),
     new T.CylinderGeometry(.055,.10,.44,5).rotateZ(-.44).rotateY(2.1).translate(-.14,.42,.08),
     new T.CylinderGeometry(.055,.095,.42,5).rotateX(.42).translate(.02,.46,-.12),
-  ]),0x46392e,1400,.95);
+  ]),0x483a2d,1600,.95);
+  // 2. Subtropical coastal Palm Trees (Miami Beach, LA, Honolulu) — graceful slim arched fronds
+  const palmFrondParts=[new T.SphereGeometry(.22,8,6).scale(1,.78,1).translate(0,-.08,0)];
+  for(let i=0;i<10;i++){
+    const a=i/10*Math.PI*2+(i%2)*.14;
+    const lift=(i%2)?.22:.04;
+    palmFrondParts.push(
+      new T.BoxGeometry(.85,.045,.26).rotateZ(.24+lift).translate(.40,.14+lift*.2,0).rotateY(a),
+      new T.BoxGeometry(.95,.038,.22).rotateZ(-.22+lift*.4).translate(1.18,.12+lift*.15,0).rotateY(a),
+      new T.BoxGeometry(.82,.028,.14).rotateZ(-.78+lift*.25).translate(1.86,-.28+lift*.1,0).rotateY(a)
+    );
+  }
+  const palmCrowns=pool(cast(palmFrondParts),0xffffff,900,.84);
+  const palmTrunks=pool(cast([
+    new T.CylinderGeometry(.125,.20,.34,8).translate(0,.17,0),
+    new T.CylinderGeometry(.105,.13,.34,8).rotateZ(.07).translate(.025,.50,0),
+    new T.CylinderGeometry(.088,.11,.34,8).rotateZ(.13).translate(.07,.82,0),
+  ]),0x756652,900,.94);
+  // 3. Northern / Pacific Conifer Pines & Redwoods (SF, Seattle, Anchorage)
+  const coniferCrowns=pool(cast([
+    new T.ConeGeometry(.76,1.15,7).translate(0,-.25,0),
+    new T.ConeGeometry(.62,1.08,7).translate(0,.28,0),
+    new T.ConeGeometry(.44,.95,7).translate(0,.78,0),
+    new T.ConeGeometry(.25,.66,7).translate(0,1.22,0),
+  ]),0xffffff,900,.92);
+
   const bushes=pool(cast([
     new T.IcosahedronGeometry(.62,1).scale(1.22,.64,1.14),
     new T.IcosahedronGeometry(.48,1).scale(1.08,.58,.96).translate(.42,-.06,.22),
     new T.IcosahedronGeometry(.46,1).scale(1.02,.56,1.08).translate(-.36,-.08,-.18),
-  ]),0x3a4f2d,1000,.93);
-  const rocks=pool(new T.DodecahedronGeometry(1),0x6e6c63,400,.94);
+  ]),0x344e29,1200,.92);
+  const rocks=pool(new T.DodecahedronGeometry(1),0x6c685e,420,.94);
+  const grassTex=makeGrassTexture();
   const grass=pool(cast([
-    new T.PlaneGeometry(.42,.38).rotateY(0).translate(0,.19,0),
-    new T.PlaneGeometry(.42,.38).rotateY(Math.PI/3).translate(0,.19,0),
-    new T.PlaneGeometry(.42,.38).rotateY(Math.PI*2/3).translate(0,.19,0),
-  ]),0x485832,2048,.94);
-  grass.material.side=T.DoubleSide;
-  const wind={value:0};crowns.material.onBeforeCompile=s=>{s.uniforms.wind=wind;s.vertexShader='uniform float wind;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x+=.038*sin(wind*1.4+instanceMatrix[3].x*.4)*position.y;');};
+    new T.PlaneGeometry(.68,.48).rotateY(0).translate(0,.22,0),
+    new T.PlaneGeometry(.68,.48).rotateY(Math.PI/3).translate(0,.22,0),
+    new T.PlaneGeometry(.68,.48).rotateY(Math.PI*2/3).translate(0,.22,0),
+  ]),0xffffff,2400,.92,0,{map:grassTex,alphaTest:.32,side:T.DoubleSide});
+  const wind={value:0};
+  const applyWind=mat=>{
+    mat.onBeforeCompile=s=>{
+      s.uniforms.wind=wind;
+      s.vertexShader='uniform float wind;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x+=.045*sin(wind*1.5+instanceMatrix[3].x*.35+instanceMatrix[3].z*.25)*max(0.,position.y+.3);');
+    };
+  };
+  applyWind(crowns.material);applyWind(palmCrowns.material);applyWind(coniferCrowns.material);applyWind(grass.material);
+
+  // NYC-grade urban street furniture: tapered streetlights, green street signs, benches, hydrants, guardrails
   const poles=pool(cast([
     new T.CylinderGeometry(.055,.105,6.9,12),
     new T.CylinderGeometry(.15,.19,.39,12).translate(0,-3.28,0),
-    new T.CylinderGeometry(.043,.057,1.37,10).rotateZ(-1.38).translate(.65,3.54,0),
-    new T.SphereGeometry(.23,16,8).scale(1.6,.40,.74).translate(1.36,3.60,0),
-  ]),0x4f575f,220,.46,.68);
-  const bulbs=pool(new T.SphereGeometry(.2,12,6).scale(1.50,.23,.69),0xffe8c9,220,.25);
+    new T.CylinderGeometry(.043,.057,1.45,10).rotateZ(-1.38).translate(.68,3.54,0),
+    new T.SphereGeometry(.23,16,8).scale(1.6,.40,.74).translate(1.42,3.60,0),
+  ]),0x3b454d,280,.42,.74);
+  const bulbs=pool(new T.SphereGeometry(.2,12,6).scale(1.50,.23,.69),0xffe8c9,280,.22);
+  const streetSigns=pool(cast([
+    new T.CylinderGeometry(.032,.038,3.1,8).translate(0,1.55,0),
+    new T.BoxGeometry(.78,.22,.04).translate(0,2.98,0),
+    new T.BoxGeometry(.04,.22,.68).translate(0,2.72,0),
+  ]),0x1e6040,180,.54,.32);
+  const benches=pool(cast([
+    new T.BoxGeometry(1.65,.08,.48).translate(0,.46,0),
+    new T.BoxGeometry(1.65,.36,.07).rotateX(-.18).translate(0,.74,-.21),
+    new T.BoxGeometry(.09,.46,.46).translate(-.72,.23,0),
+    new T.BoxGeometry(.09,.46,.46).translate(.72,.23,0),
+  ]),0x5a4635,140,.78,.15);
   const hydrants=pool(cast([
     new T.CylinderGeometry(.116,.139,.46,16),
     new T.SphereGeometry(.124,16,10).scale(1,.82,1).translate(0,.22,0),
@@ -317,9 +406,9 @@ export function detailBubble(scene){
     new T.CylinderGeometry(.082,.082,.33,12).rotateZ(Math.PI/2),
     new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(.174,0,0),
     new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(-.174,0,0),
-  ]),0xa83a2a,60,.45,.25);
-  const rails=pool(new T.BoxGeometry(1,.32,.15),0x9ea5aa,420,.48,.62);
-  const light=new T.PointLight(0xffdca0,0,42);root.add(light);
+  ]),0xb33827,80,.42,.28);
+  const rails=pool(new T.BoxGeometry(1,.32,.15),0xa4abb0,520,.44,.66);
+  const light=new T.PointLight(0xffdca0,0,46);root.add(light);
   const transform=new T.Object3D(),tint=new T.Color();let lastX=Infinity,lastZ=Infinity,lastVersion=-1;
   function place(mesh,x,y,z,a=1,b=1,c=1,yaw=0,col=null){
     if(mesh.count>=mesh.instanceMatrix.count)return;
@@ -328,35 +417,58 @@ export function detailBubble(scene){
     if(col)mesh.setColorAt(mesh.count,col);
     mesh.count++;
   }
-  return {update(pos,tiles,version,t,dark){
-    wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2.4;
-    light.intensity=dark*48;
+  return {update(pos,tiles,version,t,dark,lat=40){
+    wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2.6;
+    light.intensity=dark*52;
     if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion)return;
     lastX=pos.x;lastZ=pos.z;lastVersion=version;root.position.set(pos.x,0,pos.z);
     for(const part of parts)part.count=0;let nearest=Infinity;
-    for(const tile of tiles){if(!tile.features||pos.x<tile.ox-88||pos.z<tile.oz-88||pos.x>tile.ox+tile.size+88||pos.z>tile.oz+tile.size+88)continue;
+    const warmClimate=lat<34.6;
+    const pineClimate=lat>43.8;
+    const radius=136;
+    for(const tile of tiles){if(!tile.features||pos.x<tile.ox-radius||pos.z<tile.oz-radius||pos.x>tile.ox+tile.size+radius||pos.z>tile.oz+tile.size+radius)continue;
       for(const p of [...tile.features.trees,...tile.features.fixtures]){
-        const x=tile.ox+p.x-pos.x,z=tile.oz+p.z-pos.z,r=Math.hypot(x,z);if(r>86)continue;
+        const x=tile.ox+p.x-pos.x,z=tile.oz+p.z-pos.z,r=Math.hypot(x,z);if(r>radius)continue;
         const y=tile.height(p.x,p.z);
         if(p.seed!==undefined){
-          const h=4.2+p.seed*5.2;
-          place(trunks,x,y+h*.30,z,1,h*.60,1,p.seed*6.28);
-          tint.setHSL(.27+.065*(p.seed-.5),.28+.11*p.seed,.18+.08*p.seed);
-          place(crowns,x,y+h*.68,z,h*.36,h*.38,h*.35,p.seed*6.28,tint);
-          place(bushes,x+1.1,y+.38,z+1.1,.95,.76,.95,p.seed*4.1);
-          place(grass,x-1,y+.02,z+1,.9,.85,.9,p.seed*3.7);
-          if(p.seed>.72)place(rocks,x+2,y+.16,z-1,.75,.36,.54,p.seed*5.2);
+          if(warmClimate&&p.seed>.22){
+            const h=6.4+p.seed*5.4;
+            place(palmTrunks,x,y,z,1,h,1,p.seed*6.28);
+            tint.setHSL(.28+.04*(p.seed-.5),.44+.12*p.seed,.26+.08*p.seed);
+            place(palmCrowns,x+Math.cos(p.seed*6.28)*.06*h,y+h*.97,z-Math.sin(p.seed*6.28)*.06*h,h*.20,h*.18,h*.20,p.seed*6.28,tint);
+          }else if(pineClimate&&p.seed>.32){
+            const h=6.0+p.seed*6.8;
+            place(trunks,x,y+h*.20,z,.85,h*.42,.85,p.seed*6.28);
+            tint.setHSL(.34+.04*(p.seed-.5),.30+.10*p.seed,.16+.06*p.seed);
+            place(coniferCrowns,x,y+h*.44,z,h*.27,h*.36,h*.27,p.seed*6.28,tint);
+          }else{
+            const h=4.6+p.seed*5.6;
+            place(trunks,x,y+h*.30,z,1,h*.60,1,p.seed*6.28);
+            tint.setHSL(.26+.065*(p.seed-.5),.34+.12*p.seed,.21+.08*p.seed);
+            place(crowns,x,y+h*.68,z,h*.38,h*.39,h*.36,p.seed*6.28,tint);
+          }
+          if(r<92){
+            place(bushes,x+1.15,y+.36,z+1.1,.95,.78,.95,p.seed*4.1);
+            place(grass,x-1.05,y+.02,z+.95,1.05,.95,1.05,p.seed*3.7);
+            if(p.seed>.45)place(grass,x+.8,y+.02,z-1.15,.9,.82,.9,p.seed*6.1);
+            if(p.seed>.74)place(rocks,x+2.0,y+.16,z-1.0,.75,.36,.54,p.seed*5.2);
+          }
         }else{
           if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
           const yaw=-p.angle-Math.PI/2;
           place(poles,x,y+3.5,z,1,1,1,yaw);
-          place(bulbs,x+1.36*Math.cos(yaw),y+7.04,z-1.36*Math.sin(yaw));
-          if(!p.highway)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
+          place(bulbs,x+1.42*Math.cos(yaw),y+7.04,z-1.42*Math.sin(yaw));
+          if(!p.highway&&r<105){
+            const v=p.variant??0;
+            if(v===0)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
+            else if(v===1)place(streetSigns,x+Math.cos(p.angle)*1.6,y+.05,z+Math.sin(p.angle)*1.6,1,1,1,yaw);
+            else if(v===2)place(benches,x+Math.cos(p.angle)*2.2,y+.08,z+Math.sin(p.angle)*2.2,1,1,1,yaw+Math.PI/2);
+          }
           if(r<nearest){nearest=r;light.position.set(x,y+6.7,z);}
         }
       }
     }
     light.visible=Number.isFinite(nearest);
     for(const m of parts){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}
-  },dispose(){scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}}};
+  },dispose(){grassTex.dispose();scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}}};
 }

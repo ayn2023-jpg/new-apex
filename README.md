@@ -1,8 +1,8 @@
-# Apex Motorworld
+# Grand Touring: 1:1 (GT 1:1)
 
-An open-world 3D driving, flight, and boating simulator by **Narayan Yadav and contributors**.
+A real-scale 1:1 open-world 3D driving, flight, and boating simulator by **Narayan Yadav and contributors**.
 
-Explore a live-streaming **United States** open world with stitched real-world elevation, coastlines, highways, and city skylines, or jump directly into five-borough **New York City** with realistic water, weather, detailed vehicle interiors, and dynamic traffic.
+Explore a live-streaming **United States** open world with stitched real-world elevation, detailed road networks, moving ocean and harbor water, climate-aware foliage, and city skylines — or jump directly into five-borough **New York City** and surveyed **Japan** regions with unobstructed vehicle cockpits, Pacejka driving dynamics, and intelligent traffic.
 
 [Quick Start](#quick-start) · [Highlights](#highlights) · [Map Atlas](#map-atlas) · [Controls](#controls) · [Project Structure](#project-structure) · [Desktop Downloads](#desktop-downloads)
 
@@ -10,11 +10,10 @@ Explore a live-streaming **United States** open world with stitched real-world e
 
 ## Highlights
 
-- **Live United States Open World**: Streams elevation, aerial imagery, vector roads, water bodies, and 3D buildings across iconic US destinations (Midtown, San Francisco Bay, Miami Beach, Las Vegas Strip, Chicago, Seattle, Grand Canyon, JFK, LaGuardia, LAX, Anchorage, Honolulu) and anywhere else via the interactive Live Atlas (**M**).
-- **Smooth Elevation & Clean Collisions**: Bilinear Terrarium DEM sampling with cross-chunk edge stitching removes jagged terrain cliffs, while independent semantic layers prevent phantom invisible barriers on roads, bridges, and shorelines.
-- **Realistic Water & Atmosphere**: Multi-octave Fresnel water reflections, Beer-Lambert depth absorption, dual-lobe solar specular glints, smooth shoreline foam, and dynamic Rayleigh/Mie sky scattering across daylight, golden hour, and night.
-- **Architectural Detail**: Multi-tier skyscraper setbacks, rooftop spires, water towers, HVAC penthouses, gabled/hipped residential roofs, retail awnings, and deep parallax interior windows.
-- **Detailed Vehicle Interiors & Traffic**: Interactive cockpits with shift paddles, steering column stalks, sculpted dash binnacles, ambient trim, live mirrors, and grounded NPC traffic that adapts cleanly as chunks stream.
+- **Live 1:1 United States Open World**: Streams elevation, aerial imagery, vector roads with multi-lane dashed markings, double-yellow centerlines, crosswalks, curbs, sidewalks, street furniture, moving water bodies, and extended-distance 3D city skylines across iconic US destinations (Midtown, San Francisco Bay, Miami Beach, Las Vegas Strip, Chicago, Seattle, Grand Canyon, JFK, LaGuardia, LAX, Anchorage, Honolulu) and anywhere else via the interactive Live Atlas (**M**).
+- **Pacejka Tire Physics & Ackermann Steering**: Progressive lateral tire forces, load-sensitive grip, speed-sensitive steering with pneumatic-trail self-aligning recovery, damped wheel suspension, and true inner/outer Ackermann front-wheel turning.
+- **Intelligent Traffic Fleet**: Clearcoat-painted NPC vehicles with smooth IDM car-following, passing around stopped vehicles, intersection anti-deadlock, dynamic high-mount brake lights, and smoothly interpolated front-wheel turning.
+- **Unobstructed Cockpits & Living Water**: Clean, wide forward cockpit sightlines paired with moving multi-swell ocean/river water with directional currents, depth scattering, shoreline surf, and sun glints from both street level and aerial views.
 - **Optional 10x Photoreal Renderer**: Press **F10**, toggle **Settings → Display → 10x Photoreal**, or run `/gfx 10x` for enhanced sky, reflections, wet-road shading, and exposure adaptation.
 
 ---
@@ -35,7 +34,7 @@ Open `http://localhost:3000` in your browser.
 |---|---|
 | `npm start` / `npm run dev` | Start the local game server on port `3000` |
 | `npm run build` | Validate JavaScript syntax across `dist/` and `tools/` |
-| `npm test` | Run pure world-logic unit tests (`node --test`) |
+| `npm test` | Run pure physics & world-logic unit tests (`node --test`) |
 
 ---
 
@@ -43,10 +42,9 @@ Open `http://localhost:3000` in your browser.
 
 | Region | Coverage | Highlights |
 |---|---|---|
-| **United States (Live)** | Coast-to-coast streaming USA | Live elevation, highways, coastlines, marinas, iconic US starting cities, and interactive Live Atlas (**M**). |
-| **New York City** | Manhattan, Brooklyn, Queens, Bronx, Staten Island | Detailed 5-borough street grid, building surveys, bridges, elevated rail, harbor waterways, JFK & LaGuardia airports. |
-| **Japan Regions** | Sapporo, Muroran, Sarabetsu, Mutsu, Ajigasawa, Morioka, Miyako | Bundled offline urban, coastal, and rural surveys. |
-| **Circuits** | Alpine Pass, Redline Canyon, Midnight Coast | Closed courses for Free Drive and Time Trials. |
+| **United States (Live 1:1)** | Coast-to-coast streaming USA | Stitched elevation, multi-lane roads, crosswalks, sidewalks, climate-aware trees, moving water, and Live Atlas (**M**). |
+| **New York City** | Manhattan, Brooklyn, Queens, Bronx, Staten Island | Five-borough street grid, architectural surveys, bridges, elevated rail, animated harbor waterways, JFK & LaGuardia airports. |
+| **Japan** | Sapporo, Muroran, Sarabetsu, Mutsu, Ajigasawa, Morioka, Miyako | Bundled offline urban, coastal, and rural surveys. |
 
 ---
 
@@ -73,16 +71,19 @@ Full gamepad support is included across menus, driving, flight, and boating. See
 ## Project Structure
 
 ```text
-apex-motorworld/
+grand-touring-1-1/
 ├── dist/                   # Playable web build, shaders, world streamers, vehicles, and assets
 │   ├── worldStreamer.js    # Live US tile streaming, stitched DEM terrain, and US destinations
-│   ├── world-elevation.js  # Pure elevation decoding, semantic grid composition, and road graphs
-│   ├── world-vector.js     # Vector road geometry, smoothed elevations, and 3D building generation
-│   ├── proximityRealism.js # Physically-inspired water, building, and road shaders
-│   ├── manhattan.js        # Five-borough New York City map and harbor waterways
-│   ├── cars.js             # Vehicle models, clearcoat paint, and cabin trim
+│   ├── world-elevation.js  # Pure elevation decoding, road grade smoothing, and semantic grids
+│   ├── world-vector.js     # Multi-lane vector roads, crosswalks, curbs, sidewalks & 3D buildings
+│   ├── proximityRealism.js # Animated water, climate-aware foliage, street furniture & building shaders
+│   ├── vehicle-dynamics.js # Pure Pacejka tire math, steering feel, IDM car-following & wheel angles
+│   ├── physics.js          # Core vehicle dynamics, weight transfer, and transmission simulation
+│   ├── wheel-contact.js    # Ackermann steering geometry and damped wheel contact rig
+│   ├── manhattan.js        # Five-borough New York City map and animated harbor waterways
+│   ├── cars.js             # Vehicle models, clearcoat paint, and cockpit camera framing
 │   ├── vehicle-cockpits.js # Interactive cockpit interiors, steering wheel, and gauges
-│   ├── traffic.js          # Grounded NPC traffic, shadows, and pursuit logic
+│   ├── traffic.js          # Smart NPC traffic AI, clearcoat fleet, and Ackermann front wheels
 │   └── sim.js              # Core 3D rendering loop, cameras, weather, and session manager
 ├── desktop/                # Electron desktop wrapper and installer config
 ├── tools/                  # Local dev server, build validator, unit tests, and asset pipelines
@@ -93,9 +94,9 @@ apex-motorworld/
 
 ## Desktop Downloads
 
-Prebuilt installers and release checksums are published on [GitHub Releases](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest):
+Prebuilt installers and release checksums are published on GitHub Releases:
 
-- **Windows x64**: `ApexMotorworld-Setup.exe`
+- **Windows x64**: Windows installer
 - **macOS (Apple Silicon & Intel)**: `.app` ZIP archives
 - **Linux x64**: `.deb` and `AppImage`
 

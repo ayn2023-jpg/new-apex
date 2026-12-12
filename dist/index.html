@@ -3,49 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101116">
-  <meta name="description" content="Open-world 3D driving, flight, and boating simulator across a live streaming United States and detailed five-borough New York City.">
-  <meta property="og:title" content="Apex Motorworld">
-  <meta property="og:description" content="Open-world 3D driving, flight, and boating simulator across a live streaming United States and detailed five-borough New York City.">
-  <title>Apex Motorworld</title>
+  <meta name="theme-color" content="#080a0e">
+  <meta name="description" content="Grand Touring: 1:1 (GT 1:1) — Real-scale open-world 3D driving simulator across a live streaming United States, five-borough New York City, and Japan.">
+  <meta property="og:title" content="Grand Touring: 1:1">
+  <meta property="og:description" content="Real-scale 1:1 open-world 3D driving simulator across a live streaming United States, five-borough New York City, and Japan.">
+  <title>Grand Touring: 1:1</title>
   <link rel="icon" href="assets/mark.png">
-  <link rel="preload" href="assets/manhattan/map.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=32">
-  <link rel="stylesheet" href="launcher.css">
-  <script defer src="launcher.js"></script>
-  <script type="module" src="app.js?v=41"></script>
+  <link rel="preload" href="assets/maps/usa-hero.jpg" as="image">
+  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="launcher.css?v=34">
+  <script defer src="launcher.js?v=34"></script>
+  <script type="module" src="app.js?v=43"></script>
 </head>
 <body>
 <div id="desktop-splash" class="desktop-splash">
   <div class="desktop-splash-content">
-    <i class="brandmark" aria-hidden="true"></i>
-    <h1>Apex<br>Motorworld</h1>
+    <svg class="gt-emblem gt-emblem-lg" viewBox="0 0 64 40" fill="none" aria-hidden="true">
+      <path d="M10 34L22 6H34L22 34H10Z" fill="#e54d33"/>
+      <path d="M29 34L41 6H49L37 34H29Z" fill="#f3f5f8"/>
+      <path d="M46 34L54 15H60L52 34H46Z" fill="#d9b166"/>
+      <rect x="4" y="36" width="52" height="2" fill="#e54d33" opacity=".65"/>
+    </svg>
+    <h1>Grand Touring<span class="gt-ratio">1:1</span></h1>
     <div class="desktop-boot-indicator" aria-hidden="true"></div>
-    <p id="desktop-boot-status" role="status">Opening the launcher…</p>
+    <p id="desktop-boot-status" role="status">Initializing GT 1:1…</p>
     <button id="desktop-boot-retry" class="desktop-secondary" type="button" hidden>Reload launcher</button>
   </div>
 </div>
 
   <div id="menu">
     <header class="topbar">
-      <button class="brand" id="home" aria-label="Apex Motorworld home"><i class="brandmark"></i><span>APEX<small>MOTORWORLD</small></span></button>
+      <button class="brand" id="home" aria-label="Grand Touring: 1:1 home">
+        <svg class="gt-emblem" viewBox="0 0 64 40" fill="none" aria-hidden="true">
+          <path d="M10 34L22 6H34L22 34H10Z" fill="#e54d33"/>
+          <path d="M29 34L41 6H49L37 34H29Z" fill="#f3f5f8"/>
+          <path d="M46 34L54 15H60L52 34H46Z" fill="#d9b166"/>
+        </svg>
+        <span class="brand-text">GT <b>1:1</b><small>GRAND TOURING</small></span>
+      </button>
       <nav aria-label="Game menu">
         <button class="nav-tab selected" data-tab="drive" aria-current="page">Drive</button>
         <button class="nav-tab" data-tab="garage">Garage</button>
         <button class="nav-tab" data-tab="settings">Settings</button>
       </nav>
-      <div class="system"><span class="system-label"><i></i> APEX MOTORWORLD</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
+      <div class="system"><span class="system-label"><i></i> GT 1:1</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
     </header>
     <main>
       <section id="drive" class="menu-page">
         <div class="hero city-hero">
           <div class="hero-content">
-            <p class="eyebrow"><i></i> <span id="drive-eyebrow">LIVE UNITED STATES OPEN WORLD</span></p>
+            <p class="eyebrow"><i></i> <span id="drive-eyebrow">LIVE 1:1 UNITED STATES OPEN WORLD</span></p>
             <h1>DRIVE<span id="drive-region">UNITED STATES</span></h1>
-            <p class="intro" id="drive-intro">Explore live 3D US terrain, coastlines, highways, and city skylines, or jump into five-borough New York City with realistic water, weather, and traffic.</p>
+            <p class="intro" id="drive-intro">Explore real-scale 1:1 US coastlines, highways, and city skylines, or jump into five-borough New York City with living water, dynamic weather, and smart traffic.</p>
             <div class="hero-actions">
               <button class="primary start"><span class="play-icon"></span> Start driving</button>
-              <button class="secondary" id="open-japan" type="button">Japan maps</button>
               <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> Controls</button>
             </div>
           </div>
@@ -53,11 +64,8 @@
         </div>
         <div class="circuits">
           <div class="section-bar">
-            <h2>Choose where to drive</h2>
-            <div class="mode-picker" aria-label="Driving mode">
-              <button class="selected" data-mode="free" aria-pressed="true">Free drive</button>
-              <button data-mode="trial" aria-pressed="false">Time trial</button>
-            </div>
+            <h2>Select World</h2>
+            <span class="world-scale-note">1:1 REAL-SCALE DESTINATIONS</span>
           </div>
           <div id="track-list" class="track-list" aria-label="Driving locations"></div>
           <div id="usa-options" class="city-options">
@@ -208,7 +216,7 @@
         <label class="console-option"><span>Lower engine and road sounds during music</span><input id="console-ducking" type="checkbox"></label>
       </div>
     </section>
-    <div id="loading" class="game-overlay" role="status" hidden><div class="overlay-card"><i class="brandmark"></i><h2 id="loading-title">Loading circuit</h2><div class="loading-line"></div><p class="copy" id="loading-note">Preparing terrain, weather and car.</p><button class="secondary" id="cancel-load">Back to menu</button></div></div>
+    <div id="loading" class="game-overlay" role="status" hidden><div class="overlay-card"><svg class="gt-emblem" viewBox="0 0 64 40" fill="none" aria-hidden="true"><path d="M10 34L22 6H34L22 34H10Z" fill="#e54d33"/><path d="M29 34L41 6H49L37 34H29Z" fill="#f3f5f8"/><path d="M46 34L54 15H60L52 34H46Z" fill="#d9b166"/></svg><h2 id="loading-title">Loading world</h2><div class="loading-line"></div><p class="copy" id="loading-note">Preparing terrain, weather and car.</p><button class="secondary" id="cancel-load">Back to menu</button></div></div>
     <div id="paused" class="game-overlay" hidden><div class="overlay-card">
       <p id="pause-label" class="eyebrow"></p><h2>Session menu</h2>
       <button class="primary" id="resume"><span class="play-icon"></span> Resume driving</button>
@@ -317,5 +325,5 @@
 <canvas aria-label="Pan or select a GPS destination"></canvas><footer><span data-note></span><button data-waypoint>Set waypoint</button><button data-go>Travel here</button></footer>
 <small>USGS · Esri and imagery contributors · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenTopoMap (CC BY-SA) · OpenRailwayMap · ESA WorldCover 2021</small></dialog>
 <dialog id="gfx-command"><form method="dialog"><label>Game command <input autocomplete="off" aria-label="Game command" placeholder="/gfx 10x"></label><button>Run</button></form></dialog>
-<style>#world-source-status{position:fixed;bottom:2px;left:6px;background:#121a20cb;color:white;padding:2px 5px;z-index:8;font:10px system-ui;pointer-events:none}#live-atlas{width:min(94vw,1100px);background:#152028;color:white;padding:16px;border:1px solid #58707c}#live-atlas header,#live-atlas footer,.atlas-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}#live-atlas header strong,#live-atlas footer span{margin-right:auto}#live-atlas canvas{width:100%;height:min(58vh,650px);display:block;touch-action:none;cursor:crosshair}#live-atlas a{color:inherit}#live-atlas button,#live-atlas select{padding:7px 10px}#gfx-command{color:white;background:#152028}</style></body>
+<style>#world-source-status{position:fixed;bottom:2px;left:6px;background:#090c12d6;color:#d6dce6;padding:2px 6px;z-index:8;font:10px Barlow,system-ui;pointer-events:none;border-radius:3px}#live-atlas{width:min(94vw,1100px);background:#0d1118;color:#f3f5f8;padding:18px;border:1px solid rgba(255,255,255,.14);border-radius:10px}#live-atlas header,#live-atlas footer,.atlas-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}#live-atlas header strong,#live-atlas footer span{margin-right:auto}#live-atlas canvas{width:100%;height:min(58vh,650px);display:block;touch-action:none;cursor:crosshair;border-radius:6px;border:1px solid rgba(255,255,255,.1)}#live-atlas a{color:#d9b166}#live-atlas button,#live-atlas select{padding:7px 11px;background:#161c27;color:#f3f5f8;border:1px solid rgba(255,255,255,.14);border-radius:6px}#gfx-command{color:#f3f5f8;background:#0d1118;border:1px solid rgba(255,255,255,.16);border-radius:8px}</style></body>
 </html>

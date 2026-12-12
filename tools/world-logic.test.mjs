@@ -129,3 +129,65 @@ test('buildConnectedRoadGraph stitches nearby intersection endpoints across chun
   assert.equal(graph.edges.length, 2);
   assert.equal(graph.edges[0][1], graph.edges[1][0], 'Edge 0 end must equal Edge 1 start');
 });
+
+import {
+  pacejkaLateralForce,
+  computeTireLoadGrip,
+  computeSteerLimit,
+  computeSelfAlignSteer,
+  idmAcceleration,
+  npcWheelSteerAngle,
+} from '../dist/vehicle-dynamics.js';
+import { ackermannWheelAngle } from '../dist/wheel-contact.js';
+
+test('pacejkaLateralForce builds smoothly to peak and tapers progressively without snapping', () => {
+  const fSmall = Math.abs(pacejkaLateralForce(0.04, 5000));
+  const fPeak = Math.abs(pacejkaLateralForce(0.16, 5000));
+  const fDeepSlide = Math.abs(pacejkaLateralForce(0.55, 5000));
+  assert.ok(fSmall > 0 && fSmall < fPeak, 'Force should grow from small slip toward peak');
+  assert.ok(fPeak > 4200 && fPeak <= 5005, `Peak force should approach 5000N, got ${fPeak}`);
+  assert.ok(fDeepSlide > 2800 && fDeepSlide < fPeak, 'Deep slip should taper progressively instead of collapsing');
+  assert.equal(Math.sign(pacejkaLateralForce(0.1, 5000)), -1, 'Positive slip angle opposes drift direction');
+});
+
+test('computeTireLoadGrip models realistic load sensitivity and speed-sensitive steer limit narrows at speed', () => {
+  const nominal = computeTireLoadGrip(4000, 4000, 1.0);
+  const heavy = computeTireLoadGrip(8000, 4000, 1.0);
+  assert.ok(heavy > nominal && heavy < nominal * 2.0, 'Doubling load should yield slightly less than 2x grip');
+  const lowSpeedLock = computeSteerLimit(2.75, 1.1, 4, true);
+  const highSpeedLock = computeSteerLimit(2.75, 1.1, 45, true);
+  assert.ok(lowSpeedLock > highSpeedLock * 3, 'City steering lock must be significantly wider than highway lock');
+  const align = computeSelfAlignSteer(0.2, 22, 0, true);
+  assert.ok(align < 0, 'Self-aligning steer should countersteer into positive rear slip');
+});
+
+test('idmAcceleration accelerates on clear road and brakes smoothly when closing on stopped traffic', () => {
+  const clearAccel = idmAcceleration(5, 18, Infinity, 0);
+  assert.ok(clearAccel > 1.5, 'Should accelerate strongly on clear road');
+  const closingAccel = idmAcceleration(14, 18, 9, 14);
+  assert.ok(closingAccel < -3.0, `Should brake decisively when closing on stopped car, got ${closingAccel}`);
+  const stoppedAtGap = idmAcceleration(0, 18, 2.5, 0);
+  assert.ok(stoppedAtGap <= 0, 'Should hold stopped when gap is below minGap');
+});
+
+test('ackermannWheelAngle and npcWheelSteerAngle produce realistic smooth inner/outer wheel steering', () => {
+  const innerRight = ackermannWheelAngle(0.35, 1, 2.75, 1.62);
+  const outerLeft = ackermannWheelAngle(0.35, -1, 2.75, 1.62);
+  assert.ok(innerRight > outerLeft, `Inner wheel (${innerRight}) must turn tighter than outer wheel (${outerLeft})`);
+  assert.equal(ackermannWheelAngle(0, 1), 0);
+
+  let angle = 0;
+  for (let i = 0; i < 10; i++) angle = npcWheelSteerAngle(0.35, 10, 0, 2.7, angle, 0.05);
+  assert.ok(angle > 0.06 && angle < 0.14, `NPC wheel angle should smoothly converge near ~0.094 rad, got ${angle}`);
+});
+
+test('smoothRoadHeights enforces maximum drivable grade across steep DEM steps', () => {
+  const pts = [0, 1, 2, 3, 4].map((x) => ({ x: x * 10, z: 0 }));
+  const step = [0, 0, 6, 6, 6];
+  const smoothed = smoothRoadHeights(pts, step, 3, 0.22);
+  for (let i = 1; i < smoothed.length; i++) {
+    const grade = Math.abs(smoothed[i] - smoothed[i - 1]) / 10;
+    assert.ok(grade <= 0.225, `Road grade exceeded limit: ${grade}`);
+  }
+});
+

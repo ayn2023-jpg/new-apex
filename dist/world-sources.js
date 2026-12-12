@@ -50,7 +50,7 @@ async function save(url,blob,ttl){
 }
 const pending=new Map(),queue=[];let active=0;
 function pump(){
-  while(active<6&&queue.length){
+  while(active<10&&queue.length){
     queue.sort((a,b)=>a.priority-b.priority);
     const job=queue.shift();
     if(job.signal.aborted){job.reject(job.signal.reason);continue;}
@@ -90,7 +90,6 @@ export async function pixels(blob){
   return ctx.getImageData(0,0,canvas.width,canvas.height);
 }
 export async function aerialTile(z,x,y,signal,priority){
-  if(z>=17)return fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,false);
-  try{return await fetchTile(tileURL(sources.imagery,z,x,y),signal,priority);}
-  catch(e){signal.throwIfAborted();return fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,false);}
+  try{return await fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,true);}
+  catch(e){signal.throwIfAborted();return fetchTile(tileURL(sources.imagery,z,x,y),signal,priority);}
 }

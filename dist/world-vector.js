@@ -270,6 +270,62 @@ export function buildVectorTile(tile,layers,materials){
     if(!pos.length)return;
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();batch(material,g);
   }
+  function dashedRibbon(points,dashLen,gapLen,width,offset,raise,material,ground,centerHeights){
+    const cycle=dashLen+gapLen;
+    const pos=[],uv=[];
+    let acc=0;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      const seg=Math.hypot(b.x-a.x,b.z-a.z);
+      if(seg<.05){continue;}
+      const dx=(b.x-a.x)/seg,dz=(b.z-a.z)/seg;
+      const nx=-dz,nz=dx;
+      const ha=centerHeights?centerHeights[i-1]:ground(a.x,a.z);
+      const hb=centerHeights?centerHeights[i]:ground(b.x,b.z);
+      let s=0;
+      while(s<seg){
+        const phase=(acc+s)%cycle;
+        const step=phase<dashLen?Math.min(seg-s,dashLen-phase):Math.min(seg-s,cycle-phase);
+        if(phase<dashLen&&step>.35){
+          const t0=s/seg,t1=(s+step)/seg;
+          const x0=a.x+dx*s+nx*offset,z0=a.z+dz*s+nz*offset;
+          const x1=a.x+dx*(s+step)+nx*offset,z1=a.z+dz*(s+step)+nz*offset;
+          if(x0>0&&x0<size&&z0>0&&z0<size&&x1>0&&x1<size&&z1>0&&z1<size){
+            const y0=(ha+(hb-ha)*t0)*.62+ground(x0,z0)*.38+raise;
+            const y1=(ha+(hb-ha)*t1)*.62+ground(x1,z1)*.38+raise;
+            const hw=width*.5;
+            const c0=[x0-nx*hw,y0,z0-nz*hw],c1=[x0+nx*hw,y0,z0+nz*hw];
+            const c2=[x1-nx*hw,y1,z1-nz*hw],c3=[x1+nx*hw,y1,z1+nz*hw];
+            for(const v of [c0,c1,c2,c2,c1,c3]){pos.push(...v);uv.push(0,0);}
+          }
+        }
+        s+=Math.max(.1,step);
+      }
+      acc+=seg;
+    }
+    if(!pos.length)return;
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();batch(material,g);
+  }
+  function crosswalkAt(pt,dirX,dirZ,roadW,ground,centerY){
+    const nx=-dirZ,nz=dirX;
+    const stripes=Math.max(4,Math.floor((roadW-1.2)/1.05));
+    const span=(stripes-1)*1.02;
+    const pos=[],uv=[];
+    for(let k=0;k<stripes;k++){
+      const lat=-span*.5+k*1.02;
+      const cx=pt.x+nx*lat,cz=pt.z+nz*lat;
+      if(cx<2||cx>size-2||cz<2||cz>size-2)continue;
+      const y=centerY*.62+ground(cx,cz)*.38+.135;
+      const halfL=1.25,halfW=.23;
+      const p0=[cx-dirX*halfL-nx*halfW,y,cz-dirZ*halfL-nz*halfW];
+      const p1=[cx-dirX*halfL+nx*halfW,y,cz-dirZ*halfL+nz*halfW];
+      const p2=[cx+dirX*halfL-nx*halfW,y,cz+dirZ*halfL-nz*halfW];
+      const p3=[cx+dirX*halfL+nx*halfW,y,cz+dirZ*halfL+nz*halfW];
+      for(const v of [p0,p1,p2,p2,p1,p3]){pos.push(...v);uv.push(0,0);}
+    }
+    if(!pos.length)return;
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();batch(materials.white,g);
+  }
   for(const [layer,air] of [[layers.transportation??layers.streets,false],[layers.aeroway,true]]){
     if(!layer)continue;
     for(let i=0;i<layer.length;i++){
@@ -279,13 +335,13 @@ export function buildVectorTile(tile,layers,materials){
         const way=line.map(q=>new T.Vector3(q.x*size/f.extent,0,q.y*size/f.extent));
         if(way.length<2)continue;
         const highway=/motorway|trunk/.test(kind),arterial=/primary|secondary/.test(kind);
-        const w=air?(kind==='runway'?46:18):highway?16:arterial?11.5:7.2;
+        const w=air?(kind==='runway'?46:18):highway?16.2:arterial?11.8:7.4;
         const curve=new T.CatmullRomCurve3(way,false,'centripetal'),length=curve.getLength();
         if(length<1)continue;
-        const points=curve.getPoints(Math.min(400,Math.max(way.length-1,Math.ceil(length/8))));
+        const points=curve.getPoints(Math.min(400,Math.max(way.length-1,Math.ceil(length/7))));
         const mid=way[Math.floor(way.length/2)],elev=height(mid.x,mid.z);
         const ground=air?()=>elev:height;
-        const smoothY=air?points.map(()=>elev):smoothRoadHeights(points,points.map(pt=>height(pt.x,pt.z)),2);
+        const smoothY=air?points.map(()=>elev):smoothRoadHeights(points,points.map(pt=>height(pt.x,pt.z)),3,.22);
         if(air)strips.push({points,width:w,elev,name:p.ref??p.name});
         const targetCtx=air?aerowayLayer.ctx:roadLayer.ctx;
         targetCtx.beginPath();
@@ -302,22 +358,58 @@ export function buildVectorTile(tile,layers,materials){
           ribbon(points,.24,w*.46,.13,materials.white,ground,smoothY);
           ribbon(points,.24,-w*.46,.13,materials.white,ground,smoothY);
         }else{
-          // Double yellow centerlines on major roads, clean shoulder fog lines on highways & arterials
-          if(highway||arterial){
-            ribbon(points,.12,.14,.125,materials.yellow,ground,smoothY);
-            ribbon(points,.12,-.14,.125,materials.yellow,ground,smoothY);
-            ribbon(points,.13,w*.46,.125,materials.white,ground,smoothY);
-            ribbon(points,.13,-w*.46,.125,materials.white,ground,smoothY);
+          // NYC-grade American road markings: double yellow centerlines, dashed white multi-lane dividers, shoulder lines, & crosswalks
+          if(highway){
+            ribbon(points,.13,.16,.128,materials.yellow,ground,smoothY);
+            ribbon(points,.13,-.16,.128,materials.yellow,ground,smoothY);
+            dashedRibbon(points,3.6,6.4,.13,w*.24,.128,materials.white,ground,smoothY);
+            dashedRibbon(points,3.6,6.4,.13,-w*.24,.128,materials.white,ground,smoothY);
+            ribbon(points,.15,w*.465,.128,materials.white,ground,smoothY);
+            ribbon(points,.15,-w*.465,.128,materials.white,ground,smoothY);
+          }else if(arterial){
+            ribbon(points,.12,.14,.128,materials.yellow,ground,smoothY);
+            ribbon(points,.12,-.14,.128,materials.yellow,ground,smoothY);
+            dashedRibbon(points,3.0,5.2,.12,w*.245,.128,materials.white,ground,smoothY);
+            dashedRibbon(points,3.0,5.2,.12,-w*.245,.128,materials.white,ground,smoothY);
+            ribbon(points,.13,w*.465,.128,materials.white,ground,smoothY);
+            ribbon(points,.13,-w*.465,.128,materials.white,ground,smoothY);
           }else{
-            ribbon(points,.12,0,.12,materials.yellow,ground,smoothY);
+            dashedRibbon(points,2.8,4.6,.12,0,.126,materials.yellow,ground,smoothY);
+            ribbon(points,.10,w*.465,.126,materials.white,ground,smoothY);
+            ribbon(points,.10,-w*.465,.126,materials.white,ground,smoothY);
+          }
+          // Zebra crosswalk bars near intersections on urban streets & arterials
+          if(!highway&&length>30&&points.length>=4){
+            const sIdx=Math.min(points.length-2,1);
+            const eIdx=Math.max(1,points.length-2);
+            const d0=points[sIdx+1].clone().sub(points[sIdx-1]).normalize();
+            const d1=points[eIdx+1].clone().sub(points[eIdx-1]).normalize();
+            crosswalkAt(points[sIdx],d0.x,d0.z,w,ground,smoothY[sIdx]);
+            crosswalkAt(points[eIdx],d1.x,d1.z,w,ground,smoothY[eIdx]);
           }
           roads.push({points,width:w,mode:p.oneway===1?1:p.oneway===-1?2:0,speed:highway?31:arterial?17:12});
-          ribbon(points,highway?.28:.42,w*.5+.12,.18,materials.trim,ground,smoothY);
-          ribbon(points,highway?.28:.42,-w*.5-.12,.18,materials.trim,ground,smoothY);
-          let next=15;for(let j=1;j<points.length;j++){
-            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=32;
+          // Raised granite curbs & urban sidewalks flanking streets/arterials
+          if(highway){
+            ribbon(points,.34,w*.5+.16,.18,materials.trim,ground,smoothY);
+            ribbon(points,.34,-w*.5-.16,.18,materials.trim,ground,smoothY);
+          }else{
+            ribbon(points,arterial?1.65:1.25,w*.5+(arterial?.86:.66),.175,materials.sidewalk,ground,smoothY);
+            ribbon(points,arterial?1.65:1.25,-w*.5-(arterial?.86:.66),.175,materials.sidewalk,ground,smoothY);
+            ribbon(points,.22,w*.5+.09,.205,materials.trim,ground,smoothY);
+            ribbon(points,.22,-w*.5-.09,.205,materials.trim,ground,smoothY);
+          }
+          let next=14,idx=0;for(let j=1;j<points.length;j++){
+            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=highway?34:28;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();
-            fixtures.push({x:v.x-d.z*(w*.5+1.1),z:v.z+d.x*(w*.5+1.1),angle:Math.atan2(d.z,d.x),highway});
+            const side=(idx++%2===0||highway)?1:-1;
+            fixtures.push({
+              x:v.x-d.z*(w*.5+1.15)*side,
+              z:v.z+d.x*(w*.5+1.15)*side,
+              angle:Math.atan2(d.z,d.x)+(side<0?Math.PI:0),
+              highway,
+              arterial,
+              variant:idx%4,
+            });
           }
         }
       }

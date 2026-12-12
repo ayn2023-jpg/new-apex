@@ -16,11 +16,11 @@ export function decodeTerrariumDEM(rgba, width, height, smoothPasses = 1) {
     const o = i * 4;
     raw[i] = rgba[o] * 256 + rgba[o + 1] + rgba[o + 2] / 256 - 32768;
   }
-  // Pass 1: remove isolated survey/quantization spikes (> 2.2m above/below all 4 neighbors).
+  // Pass 1: remove isolated survey/quantization spikes (> 1.8m above/below all 4 neighbors).
   let current = raw;
   const despiked = new Float32Array(count);
   despiked.set(current);
-  const cutoff = 2.2;
+  const cutoff = 1.8;
   for (let y = 1; y < height - 1; y++) {
     const row = y * width;
     for (let x = 1; x < width - 1; x++) {
@@ -28,9 +28,13 @@ export function decodeTerrariumDEM(rgba, width, height, smoothPasses = 1) {
       const a = current[idx - 1], b = current[idx + 1], c = current[idx - width], d = current[idx + width];
       const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
       const h = current[idx];
-      if (hi - lo <= cutoff * 2.4) {
-        if (h > hi + cutoff) despiked[idx] = hi + cutoff * 0.4;
-        else if (h < lo - cutoff) despiked[idx] = lo - cutoff * 0.4;
+      if (hi - lo <= cutoff * 2.6) {
+        if (h > hi + cutoff) despiked[idx] = hi + cutoff * 0.3;
+        else if (h < lo - cutoff) despiked[idx] = lo - cutoff * 0.3;
+      }
+      // Eliminate invalid oceanic/coastal below-sea-level DEM trenches next to positive land
+      if (despiked[idx] < -1.5 && hi > -0.2) {
+        despiked[idx] = Math.max(-0.5, (a + b + c + d) * 0.25);
       }
     }
   }
@@ -50,9 +54,9 @@ export function decodeTerrariumDEM(rgba, width, height, smoothPasses = 1) {
           (current[idx - 1] + current[idx + 1] + current[idx - width] + current[idx + width]) * 2 +
           (current[idx - width - 1] + current[idx - width + 1] + current[idx + width - 1] + current[idx + width + 1])
         ) / 16;
-        // Blend strongly on gentle terrain, preserve sharp natural cliffs (like Grand Canyon).
+        // Blend strongly on gentle/urban terrain, preserve dramatic natural cliffs (like Grand Canyon).
         const localDiff = Math.abs(center - avg);
-        const weight = localDiff > 6 ? 0.18 : 0.62;
+        const weight = localDiff > 7 ? 0.16 : 0.68;
         next[idx] = center + (avg - center) * weight;
       }
     }
@@ -186,10 +190,10 @@ export function computeCoastDistanceField(isWaterAt, sizeMeters, grid = 256, max
 }
 
 /**
- * Smooth road centerline heights to eliminate jagged DEM bumps while preserving start/end heights
+ * Smooth road centerline heights and limit abrupt grade spikes while preserving start/end heights
  * so adjacent tiles stitch cleanly.
  */
-export function smoothRoadHeights(points, rawHeights, passes = 2) {
+export function smoothRoadHeights(points, rawHeights, passes = 3, maxGrade = 0.22) {
   const n = points.length;
   if (n <= 2) return rawHeights.slice();
   let cur = Float64Array.from(rawHeights);
@@ -197,6 +201,20 @@ export function smoothRoadHeights(points, rawHeights, passes = 2) {
     const next = cur.slice();
     for (let i = 1; i < n - 1; i++) {
       next[i] = cur[i - 1] * 0.25 + cur[i] * 0.5 + cur[i + 1] * 0.25;
+    }
+    // Forward grade clamp from start endpoint
+    for (let i = 1; i < n - 1; i++) {
+      const dist = Math.max(0.5, Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
+      const maxDelta = dist * maxGrade;
+      const diff = next[i] - next[i - 1];
+      if (Math.abs(diff) > maxDelta) next[i] = next[i - 1] + Math.sign(diff) * maxDelta;
+    }
+    // Backward grade clamp from end endpoint so junctions stay smooth on both sides
+    for (let i = n - 2; i >= 1; i--) {
+      const dist = Math.max(0.5, Math.hypot(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z));
+      const maxDelta = dist * maxGrade;
+      const diff = next[i] - next[i + 1];
+      if (Math.abs(diff) > maxDelta) next[i] = next[i + 1] + Math.sign(diff) * maxDelta;
     }
     cur = next;
   }

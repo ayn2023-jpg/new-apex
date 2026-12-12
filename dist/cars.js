@@ -82,20 +82,6 @@ function addCabinTrim(mount,wheel,size,style){
     ]);
     trim.add(new THREE.Mesh(new THREE.TubeGeometry(seam,30,.00165,6),glow));
   }
-  // Sculpted upper windshield rear-view mirror housing & mount stem
-  if(!style.formula){
-    const mirrorBody=new THREE.MeshStandardMaterial({color:0x171a1f,roughness:.42,metalness:.28});
-    const mirrorGlass=new THREE.MeshStandardMaterial({color:0x586878,roughness:.08,metalness:.88,envMapIntensity:1.4});
-    const mirrorY=Math.min(size.height-.14,wheel.y+.39);
-    const mirrorZ=wheel.z+.36;
-    const housing=new THREE.Mesh(new THREE.BoxGeometry(.195,.052,.022),mirrorBody);
-    housing.position.set(0,mirrorY,mirrorZ);
-    const glass=new THREE.Mesh(new THREE.PlaneGeometry(.182,.042),mirrorGlass);
-    glass.position.set(0,mirrorY,mirrorZ-.012);glass.rotation.y=Math.PI;
-    const stem=new THREE.Mesh(new THREE.CylinderGeometry(.007,.009,.075,8),mirrorBody);
-    stem.position.set(0,mirrorY+.042,mirrorZ+.014);stem.rotation.x=.38;
-    trim.add(housing,glass,stem);
-  }
   if(style.starlight){
     const stars=[];
     for(let i=0;i<172;i++){
@@ -203,16 +189,21 @@ function paintGlb(group,custom,local=false) {
       mat.color.copy(color);
       mat.metalness=metalness;mat.roughness=roughness;
       if(kind==='paint'||kind==='upload'){
-        mat.roughness=Math.min(roughness,.31);
-        mat.metalness=Math.max(metalness,.34);
-        mat.envMapIntensity=1.38;
+        mat.roughness=Math.min(roughness,.24);
+        mat.metalness=Math.max(metalness,.42);
+        mat.envMapIntensity=1.55;
       }
-      if(coat!==undefined){mat.clearcoat=Math.max(coat,kind==='paint'?.76:0);mat.clearcoatRoughness=.14;}
+      if(kind==='rim'){
+        mat.roughness=Math.min(roughness,.24);
+        mat.metalness=Math.max(metalness,.84);
+        mat.envMapIntensity=1.45;
+      }
+      if(coat!==undefined){mat.clearcoat=Math.max(coat,kind==='paint'?.88:0);mat.clearcoatRoughness=.10;}
       if(kind==='rim'&&wheelColor!==undefined) mat.color.setHex(wheelColor);
       if(kind==='paint'&&paintColor!==undefined) mat.color.setHex(paintColor);
       if((kind==='paint'||kind==='upload')&&finish.roughness!==undefined){
         mat.roughness=finish.roughness;mat.metalness=finish.metalness;
-        if(coat!==undefined){mat.clearcoat=finish.clearcoat;mat.clearcoatRoughness=Math.max(.11,finish.roughness*.56);}
+        if(coat!==undefined){mat.clearcoat=finish.clearcoat;mat.clearcoatRoughness=Math.max(.09,finish.roughness*.48);}
       }
     }
   }
@@ -380,7 +371,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const cabin=new THREE.Group();
   const style=Object.assign(cabinStyle(formula?{...car,id:'c44'}:car),{formula});
   const scale=donor?new THREE.Vector3(1.07,1.05,1.09):new THREE.Vector3(1,1,1);
-  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.265:.34)),wheelPoint.z-.60);
+  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.145,wheelPoint.y+(formula?.255:.298)),wheelPoint.z-.42);
   const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale):null;
   const hood=new THREE.Vector3(0,Math.max(.67,interiorSize.height*.61),size.length*.355);
   const wipers=cockpit&&!formula?windshield(interior,driver,interiorSize.height,interiorSize):null;
@@ -444,8 +435,8 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     const anchor=wheelPoint.clone();
     if(formula)anchor.set(0,.009,-.043);
     else {
-      anchor.x-=style.premium?.13:.15;anchor.y+=style.premium?.185:.174;
-      anchor.z=Math.min(anchor.z+.169,nearestBezel-.031);
+      anchor.x-=style.premium?.13:.15;anchor.y+=style.premium?.095:.088;
+      anchor.z=Math.min(anchor.z+.195,nearestBezel-.024);
     }
     const layout=cockpitLayout(car);
     consoleDisplay=formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
@@ -483,7 +474,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       if(cockpit){if(cabinTrim)cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
-    wheelRig.update(camera,state,options.groundHeight);
+    wheelRig.update(camera,state,options.groundHeight,dt);
     for(const {spin,front,clearance} of wheels) {
       const driven=car.type.endsWith('AWD')||front===car.type.endsWith('FWD');
       spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/Math.max(.15,clearance||car.radius)*dt;
@@ -499,9 +490,9 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       wipers?.update(dt,options.rain??0,options.wipers,Math.abs(state.v),camera===1);
     }
     const brake=state.gear>=0&&!state.parked?state.brake:0;
-    const redLevel=((options.lights?.73:0)+brake*3.5)*(1-(state.flood??0));
-    for(const [m,base] of brakeLights)m.emissiveIntensity=Math.min(base,.42)+redLevel;
-    for(const [m,base] of headlights) m.emissiveIntensity=options.lights?Math.max(2.5,base):Math.min(base,.8);
+    const redLevel=((options.lights?.88:0)+brake*4.2)*(1-(state.flood??0));
+    for(const [m,base] of brakeLights)m.emissiveIntensity=Math.min(base,.45)+redLevel;
+    for(const [m,base] of headlights) m.emissiveIntensity=options.lights?Math.max(3.2,base):Math.min(base,1.1);
     signals?.(state,camera,redLevel);
     impactSurface.apply(state);
   }

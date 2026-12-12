@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { clamp, mix, random, wrapAngle } from './data.js';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { resolveImpact,vehicleOverlap } from './collisions.js?v=28';
+import { idmAcceleration, npcWheelSteerAngle } from './vehicle-dynamics.js';
 
 export const trafficSettings={off:{cars:0},light:{cars:17},normal:{cars:43},busy:{cars:79}};
 const cell=120;
@@ -64,7 +65,7 @@ function setWheelAttributes(geometry,asset,capacity){
     const x=asset.position[i],y=asset.position[i+1],z=asset.position[i+2];
     for(let k=0;k<axles.length;k++){
       const [centreZ,track,centreY,radius]=axles[k];
-      if(Math.abs(Math.abs(x)-track)>(commercial?.31:.193)||Math.hypot(y-centreY,z-centreZ)>radius+.023)continue;
+      if(Math.abs(Math.abs(x)-track)>(commercial?.33:.225)||Math.hypot(y-centreY,z-centreZ)>radius+.032)continue;
       // Sign selects steering, magnitude converts travel in metres into radians per tyre.
       hubs.set([Math.sign(x)*track,centreY,centreZ,(k===axles.length-1?1:-1)/radius],j);
       break;
@@ -74,8 +75,23 @@ function setWheelAttributes(geometry,asset,capacity){
   geometry.setAttribute('wheelMotion',new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2).setUsage(THREE.DynamicDrawUsage));
 }
 
+// Curated automotive metallic paint multipliers that preserve glass/trim contrast cleanly
+const NPC_PALETTE=[
+  [1.04,1.04,1.06], // Pearl White / Silver
+  [0.86,0.90,0.96], // Titanium Slate
+  [0.72,0.78,0.88], // Graphite Blue
+  [1.06,0.95,0.86], // Warm Champagne
+  [1.08,0.84,0.80], // Crimson Metallic
+  [0.82,0.94,0.92], // Coastal Mist
+  [0.76,0.77,0.80], // Obsidian Charcoal
+  [0.98,0.94,0.84], // Sand Gold
+];
+
 function drawPool(scene,capacity,night,assets) {
-  const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.46,roughness:.33,envMapIntensity:1.18});
+  const paint=new THREE.MeshPhysicalMaterial({
+    vertexColors:true,metalness:.42,roughness:.28,
+    clearcoat:.78,clearcoatRoughness:.14,envMapIntensity:1.38,
+  });
   paint.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 wheelHub;
@@ -93,14 +109,15 @@ function drawPool(scene,capacity,night,assets) {
       if(vTyre>.5)transformed=wheelHub.xyz+turnWheel(transformed-wheelHub.xyz);
     `);
     shader.fragmentShader='varying float vTyre;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',
-      '#include <roughnessmap_fragment>\nfloat rubber=vTyre*(1.-smoothstep(.065,.20,max(max(vColor.r,vColor.g),vColor.b)));roughnessFactor=mix(roughnessFactor,.9,rubber);')
+      '#include <roughnessmap_fragment>\nfloat rubber=vTyre*(1.-smoothstep(.065,.20,max(max(vColor.r,vColor.g),vColor.b)));roughnessFactor=mix(roughnessFactor,.92,rubber);')
       .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-rubber;');
   };
-  const white=new THREE.MeshStandardMaterial({color:0xb4bec9,emissive:0xdcecff,emissiveIntensity:night?2.0:.04});
-  const red=new THREE.MeshStandardMaterial({color:0x8d180e,emissive:0xe22210,emissiveIntensity:.75});
-  const amber=new THREE.MeshStandardMaterial({color:0xf6a021,emissive:0xff7f0e,emissiveIntensity:1.54});
-  const bulb=new THREE.BoxGeometry(.17,.049,.025).rotateZ(.03);
-  const brake=new THREE.BoxGeometry(.20,.064,.035);
+  const white=new THREE.MeshStandardMaterial({color:0xdce8f8,emissive:0xeaf4ff,emissiveIntensity:night?2.6:.55,roughness:.2});
+  const red=new THREE.MeshStandardMaterial({color:0x9e150c,emissive:0xff2412,emissiveIntensity:1.15,roughness:.22});
+  const amber=new THREE.MeshStandardMaterial({color:0xffaa22,emissive:0xff880e,emissiveIntensity:1.85,roughness:.24});
+  const bulb=new THREE.BoxGeometry(.18,.048,.025).rotateZ(.02);
+  const brake=new THREE.BoxGeometry(.22,.064,.035);
+  const chmslGeo=new THREE.BoxGeometry(.34,.026,.024);
   const shells=assets.map(asset=>{
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
@@ -112,6 +129,7 @@ function drawPool(scene,capacity,night,assets) {
   });
   const head=new THREE.InstancedMesh(bulb,white,capacity*2);
   const tail=new THREE.InstancedMesh(brake,red,capacity*2);
+  const highBrake=new THREE.InstancedMesh(chmslGeo,red,capacity);
   const blink=new THREE.InstancedMesh(bulb,amber,capacity*4);
   const policeLights=[0xff2533,0x267aff].map(color=>new THREE.InstancedMesh(new THREE.BoxGeometry(.47,.11,.22),new THREE.MeshBasicMaterial({color}),capacity));
   const badge=document.createElement('canvas');
@@ -124,7 +142,7 @@ function drawPool(scene,capacity,night,assets) {
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=64;
   const sctx=shadowCanvas.getContext('2d');
   const sgrad=sctx.createRadialGradient(32,32,6,32,32,30);
-  sgrad.addColorStop(0,'rgba(4,6,10,0.62)');sgrad.addColorStop(.68,'rgba(4,6,10,0.34)');sgrad.addColorStop(1,'rgba(4,6,10,0)');
+  sgrad.addColorStop(0,'rgba(4,6,10,0.68)');sgrad.addColorStop(.68,'rgba(4,6,10,0.36)');sgrad.addColorStop(1,'rgba(4,6,10,0)');
   sctx.fillStyle=sgrad;sctx.fillRect(0,0,64,64);
   const shadowTex=new THREE.CanvasTexture(shadowCanvas);
   const contactShadows=new THREE.InstancedMesh(
@@ -132,7 +150,7 @@ function drawPool(scene,capacity,night,assets) {
     new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
     capacity
   );
-  const instances=[...shells,contactShadows,head,tail,blink,...policeLights,...decals],root=new THREE.Object3D(),part=new THREE.Object3D(),shadowPart=new THREE.Object3D(),matrix=new THREE.Matrix4(),tint=new THREE.Color();
+  const instances=[...shells,contactShadows,head,tail,highBrake,blink,...policeLights,...decals],root=new THREE.Object3D(),part=new THREE.Object3D(),shadowPart=new THREE.Object3D(),matrix=new THREE.Matrix4(),tint=new THREE.Color();
   for(const mesh of instances){
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);
   }
@@ -141,10 +159,10 @@ function drawPool(scene,capacity,night,assets) {
     mesh.setMatrixAt(index,matrix.multiplyMatrices(root.matrix,part.matrix));
   }
   function render(cars,course,player,blend=1,dark=night) {
-    white.emissiveIntensity=dark?2.0:.04;
+    white.emissiveIntensity=dark?2.6:.58;
     for(const mesh of instances)mesh.count=0;
     for(const npc of cars){
-      if(Math.hypot(npc.x-player.x,npc.z-player.z)>390)continue;
+      if(Math.hypot(npc.x-player.x,npc.z-player.z)>430)continue;
       const asset=assets[npc.model],shell=shells[npc.model];
       const [w,h,l]=asset.size;
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
@@ -154,16 +172,21 @@ function drawPool(scene,capacity,night,assets) {
       const rearY=course.data.getHeight(x-sin*halfBase,z-cos*halfBase);
       const halfTrack=w*.36;
       const crossSlope=course.data.getHeight(x+cos*halfTrack,z-sin*halfTrack)-course.data.getHeight(x-cos*halfTrack,z+sin*halfTrack);
-      root.position.set(x,(frontY+rearY)*.5+.04,z);
+      root.position.set(x,(frontY+rearY)*.5+.035,z);
       root.rotation.set(-Math.atan2(frontY-rearY,2*halfBase),yaw,Math.atan2(crossSlope,2*halfTrack)+(npc.lean??0),'YXZ');
       root.updateMatrix();
       shell.setMatrixAt(shell.count,root.matrix);
-      shadowPart.position.set(0,.03,0);shadowPart.scale.set(w*1.16,1,l*1.08);shadowPart.updateMatrix();
+      shadowPart.position.set(0,.028,0);shadowPart.scale.set(w*1.18,1,l*1.10);shadowPart.updateMatrix();
       contactShadows.setMatrixAt(contactShadows.count++,matrix.multiplyMatrices(root.matrix,shadowPart.matrix));
-      const turn=clamp(wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*24/Math.max(2,npc.speed),-.48,.48);
+      const turn=mix(npc.oldSteerAngle??0,npc.steerAngle??0,blend);
       shell.geometry.attributes.wheelMotion.setXY(shell.count,((npc.wheelMeters??0)-(1-blend)*(npc.stepMeters??0)),turn);
       const scale=1-npc.damage*.24;
-      shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
+      if(npc.police){
+        shell.setColorAt(shell.count++,tint.setRGB(.62,.74,.90));
+      }else{
+        const swatch=NPC_PALETTE[npc.id%NPC_PALETTE.length];
+        shell.setColorAt(shell.count++,tint.setRGB(swatch[0]*scale,swatch[1]*scale,swatch[2]*scale));
+      }
       if(npc.police){
         const light=policeLights[npc.lightPhase];
         mount(light,light.count++,(npc.lightPhase-.5)*.48,h*.95,-l*.07);
@@ -172,11 +195,14 @@ function drawPool(scene,capacity,night,assets) {
       for(const side of [-1,1]){
         mount(head,head.count++,side*w*(asset.kind?.37:.31),asset.lamps?.headY??h*.45,l*(asset.kind?.501:.479));
         mount(tail,tail.count,side*w*(asset.kind?.39:.32),asset.lamps?.tailY??h*.49,-l*(asset.kind?.504:.491));
-        tail.setColorAt(tail.count++,tint.setScalar(npc.braking?1.65:dark?.65:.35));
+        tail.setColorAt(tail.count++,tint.setScalar(npc.braking?2.15:dark?.85:.38));
         if(npc.indicator===-side&&npc.indicatorOn){
           mount(blink,blink.count++,side*w*.44,asset.lamps?.headY??h*.46,l*(asset.kind?.504:.479));
           mount(blink,blink.count++,side*w*.39,asset.lamps?.turnY??h*.49,-l*(asset.kind?.504:.49));
         }
+      }
+      if(npc.braking&&!asset.kind){
+        mount(highBrake,highBrake.count++,0,h*.77,-l*.36);
       }
     }
     for(const mesh of instances){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
@@ -634,25 +660,27 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     let targetShift=respondingBehind?roadside*Math.min(2.15,route.width*.25):yielding?roadside*clamp((route.width-6)*.27,.40,1.6):0;
     const busStop=npc.kind==='bus'?busService(npc,time,roadside):null;
     if(busStop)targetShift=busStop.shift;
-    const canPass=!npc.police&&!npc.kind&&!npc.turn&&!route.twoWay&&route.width>=9.8&&remain>22&&
-      (!signalAt.has(route)||remain>37&&signalColor(route,time)===2);
+    const canPass=!npc.police&&!npc.kind&&!npc.turn&&route.width>=(route.twoWay?8.4:7.8)&&remain>18&&
+      (!signalAt.has(route)||remain>32&&signalColor(route,time)===2);
     if(canPass&&time>=(npc.passCheck??0)){
-      npc.passCheck=time+.34+npc.id%4*.04;
-      const laneWidth=clamp(route.width*.31,2.65,3.6),lead=nearby.find(other=>other.route===route&&
+      npc.passCheck=time+.30+npc.id%4*.04;
+      const laneWidth=clamp(route.width*.29,2.45,3.55);
+      const slowPlayer=playerNear&&playerAlong>3.5&&playerAlong<32&&Math.abs(playerAcross)<2.3&&Math.abs(player.v)<Math.max(3.5,npc.speed*.55);
+      const lead=slowPlayer?player:nearby.find(other=>other.route===route&&
         other.s>npc.s+4&&other.s<npc.s+34&&other.speed<Math.max(4,npc.speed*.77)&&Math.abs(other.laneShift-npc.laneShift)<1.6);
       if(lead){
-        const options=[-laneWidth*roadside,laneWidth*roadside];
+        const options=route.twoWay?[-laneWidth*roadside*0.82,laneWidth*roadside*0.88]:[-laneWidth*roadside,laneWidth*roadside];
         const box={collisionWidth:npc.bodyWidth,collisionLength:npc.bodyLength};
-        const lane=options.find(offset=>[-6,0,7,15,24].every(step=>{
+        const lane=options.find(offset=>[-5,0,7,15,22].every(step=>{
           const t=clamp(npc.s+step,0,route.length-3),x=route.x+route.fx*t-route.fz*offset,z=route.z+route.fz*t+route.fx*offset;
           const surface=course.data.getCell(x,z);
           return (surface===2||surface===7)&&!course.blocked(x,z,route.yaw,box)&&nearby.every(n=>{
-            const dx=n.x+n.vx*.68-x,dz=n.z+n.vz*.68-z;
+            const dx=n.x+n.vx*.65-x,dz=n.z+n.vz*.65-z;
             return Math.abs(dx*route.fx+dz*route.fz)>(npc.bodyLength+n.bodyLength)*.5+1.8||
-              Math.abs(dx*route.fz-dz*route.fx)>(npc.bodyWidth+n.bodyWidth)*.5+.4;
+              Math.abs(dx*route.fz-dz*route.fx)>(npc.bodyWidth+n.bodyWidth)*.5+.45;
           });
         }));
-        if(lane!==undefined){npc.passUntil=time+2.7;npc.passLane=lane;}
+        if(lane!==undefined){npc.passUntil=time+3.1;npc.passLane=lane;}
       }
     }
     if(canPass&&time<(npc.passUntil??0))targetShift=npc.passLane;
@@ -716,37 +744,54 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(waitForExit)desired=Math.min(desired,Math.sqrt(junctionGap*(5.5-roadWetness*.8)));
     if(npc.hold>0){npc.hold=Math.max(0,npc.hold-dt);desired=0;}
     const obstacles=playerNear?[player,...nearby]:nearby;
+    let closestGap=Infinity,closestClosing=0;
     for(const obj of obstacles){
       if(obj===npc)continue;
       const dx=obj.x-npc.x,dz=obj.z-npc.z;
-      if(Math.abs(dx)>42||Math.abs(dz)>42)continue;
+      if(Math.abs(dx)>46||Math.abs(dz)>46)continue;
       const ox=obj===player?playerVX:obj.vx,oz=obj===player?playerVZ:obj.vz;
       const along=dx*fx+dz*fz,across=dx*fz-dz*fx;
       const leadSpeed=ox*fx+oz*fz;
-      const intendedShift=emergency||canPass?clamp(targetShift-npc.laneShift,-1.3,1.3):0;
-      const sameLane=Math.abs(across+intendedShift)<(npc.bodyWidth+(obj.bodyWidth??1.93))*.51+.31;
-      if(sameLane&&along>0&&along<33){
-        const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.7-roadWetness*2.1;
+      const intendedShift=emergency||canPass?clamp(targetShift-npc.laneShift,-1.35,1.35):0;
+      const sameLane=Math.abs(across+intendedShift)<(npc.bodyWidth+(obj.bodyWidth??1.93))*.51+.30;
+      if(sameLane&&along>0&&along<38){
+        const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.5-roadWetness*2.0;
+        if(gap<closestGap&&!(emergency&&pursuitLevel===6&&obj!==player&&!obj.police)){
+          closestGap=gap;
+          closestClosing=npc.speed-leadSpeed;
+        }
         const keep=emergency&&pursuitLevel===6&&obj!==player&&!obj.police?3.05:0;
-        const stopping=Math.sqrt(Math.max(0,gap)*(6.1-roadWetness*1.1));
-        const headway=(npc.kind==='semi'?1.72:npc.kind==='bus'?1.53:1.05)+(npc.desired-.76)*.4+roadWetness*.54;
-        const following=Math.max(0,leadSpeed)+(gap-npc.speed*headway)*.54;
+        const stopping=Math.sqrt(Math.max(0,gap)*(6.3-roadWetness*1.1));
+        const headway=(npc.kind==='semi'?1.72:npc.kind==='bus'?1.53:1.08)+(npc.desired-.76)*.4+roadWetness*.52;
+        const following=Math.max(0,leadSpeed)+(gap-npc.speed*headway)*.52;
         desired=Math.min(desired,emergency?Math.max(0,leadSpeed)+stopping+keep:clamp(following,0,Math.max(0,leadSpeed)+stopping));
       }
       const vx=ox-fx*npc.speed,vz=oz-fz*npc.speed;
-      const travel=clamp(-(dx*vx+dz*vz)/(vx*vx+vz*vz+.1),0,2.05);
+      const travel=clamp(-(dx*vx+dz*vz)/(vx*vx+vz*vz+.1),0,2.1);
       const clearance=Math.hypot(dx+travel*vx,dz+travel*vz);
       const crossing=leadSpeed<.63*Math.hypot(ox,oz)||npc.turn||obj===player;
       if(crossing&&travel>.14&&clearance<(emergency?2.65:4.23)&&along>-1.1&&Math.abs(across+intendedShift)<3.7){
         const priority=obj===player||Boolean(obj.turn)!==Boolean(npc.turn)&&!!obj.turn||Boolean(obj.turn)===Boolean(npc.turn)&&obj.id<npc.id;
-        if(priority)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));
+        if(priority&&(npc.stuckTime??0)<2.6)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));
       }
     }
-    npc.braking=npc.speed>desired+.42;
     const heavy=npc.kind==='semi'||npc.kind==='bus';
-    const accel=emergency?(ramming?11.4:8.6):heavy?1.28:2.2;
-    const braking=heavy?5.8:9.0;
-    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-braking*(1.-roadWetness*.2)*dt,accel*dt));
+    if(!emergency&&Number.isFinite(closestGap)&&closestGap<36){
+      const idmAcc=idmAcceleration(npc.speed,desired,closestGap,closestClosing,{
+        maxAccel:heavy?1.45:2.75,
+        comfBrake:heavy?2.8:3.8,
+        minGap:(heavy?3.4:2.3)+roadWetness*1.5,
+        timeHeadway:(heavy?1.55:1.15)+roadWetness*.45,
+      });
+      npc.braking=idmAcc<-.65||npc.speed>desired+.45;
+      npc.speed=Math.max(0,npc.speed+idmAcc*dt);
+    }else{
+      npc.braking=npc.speed>desired+.42;
+      const accel=emergency?(ramming?11.4:8.6):heavy?1.4:2.55;
+      const braking=heavy?5.8:9.0;
+      npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-braking*(1.-roadWetness*.2)*dt,accel*dt));
+    }
+    npc.stuckTime=(!stopAtLight&&npc.speed<.35)?(npc.stuckTime??0)+dt:0;
     const advance=Math.min(npc.speed*dt,stopAtLight?Math.max(0,lineGap):Infinity,
       busStop?Math.max(0,busStop.at-npc.s):Infinity,waitForExit?junctionGap:Infinity);
     if(stopAtLight&&lineGap<=.042||waitForExit&&junctionGap<=.042){npc.speed=0;npc.braking=true;}
@@ -802,7 +847,15 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       return npc.missing<(npc.police?3.6:6.0)||Math.hypot(player.x-npc.x,player.z-npc.z)<(npc.police?35:95);
     }
     npc.missing=0;npc.pushX=pushX;npc.pushZ=pushZ;
-    npc.lean=mix(npc.lean,clamp(-(shift-npc.laneShift)/dt*.022,-.08,.08),1-Math.exp(-8*dt));
+    const yawRate=wrapAngle(direction-npc.yaw)/Math.max(.005,dt);
+    const laneShiftVel=(shift-npc.laneShift)/Math.max(.005,dt);
+    const wheelbase=npc.kind==='semi'?4.8:npc.kind==='bus'?5.6:2.82;
+    npc.oldSteerAngle=npc.steerAngle??0;
+    const cornerPreview=(!arc&&npc.planned&&change>.35&&remain<turnStart+5)?clamp(wrapAngle(npc.planned.yaw-route.yaw)*.24,-.32,.32):0;
+    const rawSteer=npcWheelSteerAngle(yawRate,npc.speed,-laneShiftVel,wheelbase,npc.oldSteerAngle,dt);
+    npc.steerAngle=clamp(rawSteer+cornerPreview*(1-clamp(npc.speed/14,0,.65)),-.52,.52);
+    const latAccel=clamp(npc.speed*yawRate,-8,8);
+    npc.lean=mix(npc.lean,clamp(-latAccel*.0065-laneShiftVel*.016,-.075,.075),1-Math.exp(-8.5*dt));
     npc.laneShift=shift;
     npc.vx=(x-npc.x)/dt;npc.vz=(z-npc.z)/dt;
     npc.x=x;npc.z=z;npc.yaw=direction;

@@ -66,7 +66,7 @@ export function steeringWheel(parent,origin,style,sport){
   const c=canvas.getContext('2d');c.fillStyle='#181c22';c.fillRect(0,0,256,96);
   c.strokeStyle=sport?'#e5bb76':style.accent;c.lineWidth=4;c.strokeRect(10,10,236,76);
   c.fillStyle=sport?'#f2cb82':style.accent;c.font='bold 31px sans-serif';c.textAlign='center';
-  c.fillText(style.badge??'APEX',128,60,220);
+  c.fillText(style.badge??'GT 1:1',128,60,220);
   const badge=new THREE.CanvasTexture(canvas);badge.colorSpace=THREE.SRGBColorSpace;
   const plate=new THREE.Mesh(new THREE.PlaneGeometry(.083,.031),new THREE.MeshBasicMaterial({map:badge}));
   plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
