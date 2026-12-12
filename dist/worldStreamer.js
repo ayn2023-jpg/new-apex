@@ -2,7 +2,7 @@ import {facadeRelief} from './us-architecture.js';
 import {roofImagery} from './roof-imagery.js';
 import {streamSky} from './stream-sky.js';
 import {makeEnvironment} from './landscape.js?v=15';
-import {groundDetail,reliefTexture,enrichLandscape} from './world-ground.js';
+import {groundDetail,reliefTexture,enrichLandscape,makeBiomeFallbackTexture} from './world-ground.js';
 import * as T from './vendor/three.module.js';
 import {tileURL,mercator,geographic,sources,fetchTile,aerialTile,pixels} from './world-sources.js';
 import {vectors,buildVectorTile} from './world-vector.js';
@@ -12,21 +12,44 @@ import {decodeTerrariumDEM,sampleBilinearDEM,buildConnectedRoadGraph} from './wo
 
 export const usa={id:'usa',name:'United States',kind:'Live open world',tag:'Live 3D USA terrain, coastlines & cities · Internet required',weather:'dynamic'};
 export const destinations=[
-  ['Midtown',40.7580,-73.9855],
-  ['San Francisco Bay',37.8065,-122.4215],
-  ['Miami Beach',25.7825,-80.1304],
-  ['Las Vegas Strip',36.1147,-115.1728],
-  ['Chicago',41.882,-87.624],
-  ['Seattle',47.609,-122.337],
-  ['Grand Canyon',36.059,-112.137],
-  ['JFK Airport',40.6441,-73.7817],
-  ['LaGuardia Airport',40.7734,-73.8722],
-  ['Los Angeles International Airport',33.9425,-118.4081],
-  ['Anchorage',61.217,-149.90],
-  ['Honolulu',21.307,-157.858]
+  ['Midtown Manhattan, NY',40.7580,-73.9855],
+  ['San Francisco Bay, CA',37.8065,-122.4215],
+  ['Miami Beach, FL',25.7825,-80.1304],
+  ['Las Vegas Strip, NV',36.1147,-115.1728],
+  ['Reno / Highway 50, NV',39.5296,-119.8138],
+  ['Salt Lake City, UT',40.7608,-111.8910],
+  ['Moab Red Rock, UT',38.5733,-109.5498],
+  ['Minneapolis Lakes, MN',44.9480,-93.3110],
+  ['Northern Forest, MN',47.2372,-93.5302],
+  ['Chicago Loop, IL',41.882,-87.624],
+  ['Seattle Waterfront, WA',47.609,-122.337],
+  ['Denver Downtown, CO',39.7392,-104.9903],
+  ['Austin Congress Ave, TX',30.2672,-97.7431],
+  ['Grand Canyon, AZ',36.059,-112.137],
+  ['JFK Airport, NY',40.6441,-73.7817],
+  ['LaGuardia Airport, NY',40.7734,-73.8722],
+  ['Los Angeles Intl Airport, CA',33.9425,-118.4081],
+  ['Anchorage, AK',61.217,-149.90],
+  ['Honolulu, HI',21.307,-157.858]
 ];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+
+export function computeStreamConfig(renderScale=1.35){
+  const rd=clamp(Number(renderScale)||1.35,0.5,2.5);
+  return {
+    rd,
+    nearRadius:Math.round(clamp(1.6+rd*1.35,2,5)),      // z=15 tiles: 5x5 -> 11x11
+    vectorRadius:rd>=1.85?3:rd>=1.05?2:1,              // z=14 vector buildings/roads ring
+    chunkKeep:rd>=1.85?3:2,                             // z=14 DEM keep radius
+    midRadius:Math.round(clamp(2.0+rd*1.25,2,5)),       // z=10 horizon mountain ring
+    farRadius:Math.round(clamp(1.5+rd*0.95,2,4)),       // z=8 continental horizon ring
+    bubbleRadius:Math.round(clamp(82+rd*62,92,235)),    // trees & street props radius
+    reliefRadius:Math.round(clamp(112+rd*58,125,255)),  // 3D facade relief radius
+    cameraFar:Math.round(clamp(100000+rd*68000,120000,270000)),
+    fogScale:1/clamp(rd*0.85,0.52,2.15),
+  };
+}
 
 export function liveData(start=destinations[0]){
   const center=mercator(start[1],start[2]),span=40075016.6856*Math.cos(start[1]*Math.PI/180);
@@ -57,7 +80,7 @@ export function liveData(start=destinations[0]){
       if(cell(x,z)!==10)return 0;
       const c=lookup(x,z);
       const s=c?.features?.shore?.(x-c.ox,z-c.oz);
-      if(s!==undefined&&s>0)return Math.max(.35,s*14);
+      if(s!==undefined&&s>0)return Math.max(.45,s*14);
       for(const r of [2,6,18,42])if(cell(x-r,z)!==10||cell(x+r,z)!==10||cell(x,z-r)!==10||cell(x,z+r)!==10)return r*.23;
       return 14;
     },
@@ -93,7 +116,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
   sun.castShadow=true;sun.shadow.mapSize.set(quality.shadow,quality.shadow);
   Object.assign(sun.shadow.camera,{left:-120,right:120,top:120,bottom:-120,near:5,far:1400});
   sun.shadow.normalBias=.14;sun.shadow.bias=-.00014;
-  scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc6d6,.000009);scene.background=new T.Color(0x9fbcd4);
+  scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc6d6,.0000072);scene.background=new T.Color(0x9fbcd4);
   const sky=streamSky(scene);
   const environment=makeEnvironment(renderer,[0x4b82b2,0xb8ccd8],false);
   scene.environment=environment.texture;
@@ -102,8 +125,19 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
   const dayZenith=new T.Color(0x1f569c),goldenZenith=new T.Color(0x313c6b),nightZenith=new T.Color(0x050a18);
   let roofRetryKey='',trailTime=-1,trailIndex=0;
   let stopped=false,centerKey='',rain=0,dark=0,graphDirty=false,failures=0,graphTime=0,originX=0,originZ=0;
+  // Store absolute Float64 bounds and upload origin-relative Float32 bounds so Nevada/Utah (3,700km away!) have millimeter precision.
+  const absNearBounds=[0,0,0,0],absMiddleBounds=[0,0,0,0];
   const nearBounds={value:new T.Vector4()},middleBounds={value:new T.Vector4()};
+  let streamCfg=computeStreamConfig(options.renderDistance??1.35);
   const info=document.getElementById('world-source-status');if(info)info.hidden=false;
+
+  function syncOriginUniforms(){
+    nearBounds.value.set(absNearBounds[0]-originX,absNearBounds[1]-originZ,absNearBounds[2]-originX,absNearBounds[3]-originZ);
+    middleBounds.value.set(absMiddleBounds[0]-originX,absMiddleBounds[1]-originZ,absMiddleBounds[2]-originX,absMiddleBounds[3]-originZ);
+    for(const t of images.values()){
+      if(t.tileOffset)t.tileOffset.value.set(t.ox-originX,t.oz-originZ);
+    }
+  }
 
   function makeTile(x,y,z){
     const size=data.span/2**z,{x:ox,z:oz}=data.local(x/2**z,y/2**z),group=new T.Group();
@@ -127,7 +161,6 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     c.vectorsRequested=true;
     const signal=c.controller.signal;
     c.vectorTask=(async()=>{
-      // Wait for DEM first (if in flight) so buildings & roads get exact ground height.
       if(c.demTask)await c.demTask.catch(()=>{});
       signal.throwIfAborted();
       const layers=await vectors(c,signal);
@@ -136,12 +169,23 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       for(const image of images.values())if(image.z===15&&(image.x>>1)===c.x&&(image.y>>1)===c.y)c.addRoofImage(image);
       graphDirty=true;data.version++;renderer.shadowMap.needsUpdate=true;
       refreshOverlappingImages(c.x,c.y);
-      void enrichLandscape(c,materials,()=>{
+      c.enrichTask=enrichLandscape(c,materials,()=>{
         data.version++;
         refreshOverlappingImages(c.x,c.y);
       }).catch(()=>{});
     })().catch(()=>{
-      if(!signal.aborted){c.vectorsRequested=false;c.retry=performance.now()+25000;failures++;}
+      if(!signal.aborted){
+        // Fallback: still create empty features & run ESA WorldCover enrichment so rural tiles never stay blank!
+        if(!c.features){
+          c.features=buildVectorTile(c,{},materials);
+          c.enrichTask=enrichLandscape(c,materials,()=>{
+            data.version++;
+            refreshOverlappingImages(c.x,c.y);
+          }).catch(()=>{});
+        }
+        c.retry=performance.now()+35000;
+        failures++;
+      }
     });
     return c.vectorTask;
   }
@@ -170,7 +214,13 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       };
       c.height=(lx,lz)=>sampleBilinearDEM(heights,w,h,lx/c.size,lz/c.size,neighborSample);
       refreshOverlappingImages(x,y);
-    })().catch(()=>{if(!signal.aborted){c.retry=performance.now()+25000;failures++;}});
+    })().catch(()=>{
+      if(!signal.aborted){
+        c.demLoaded=true;
+        c.retry=performance.now()+30000;
+        failures++;
+      }
+    });
 
     if(needVectors){
       c.task=Promise.allSettled([c.demTask,loadVectorsForChunk(c)]);
@@ -190,7 +240,6 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       const u=p.getX(i),v=p.getZ(i);
       if(borderOnly&&u>edge&&v>edge&&u<t.size-edge&&v<t.size-edge)continue;
       const x=t.ox+u,z=t.oz+v;
-      // Query unified data.getHeight so shared borders between adjacent z=15 tiles ALWAYS match identically!
       const lx=x-chunk.ox,lz=z-chunk.oz;
       const surface=chunk.features?.cell(lx,lz);
       const h=data.getHeight(x,z);
@@ -206,23 +255,27 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     const key=[z,x,y].join('/');let t=images.get(key);
     if(t&&(!t.retry||performance.now()<t.retry))return t;
     if(t)release(t);t=makeTile(x,y,z);images.set(key,t);
-    const div=z===15?48:z===10?24:14,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
-    const mat=new T.MeshStandardMaterial({color:z===15?0x3b4836:0x3c4b47,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
-    if(z===15)groundDetail(mat,materials.common.wet);
-    else{
+    const geoGeo=geographic((x+.5)/2**z,(y+.5)/2**z);
+    const isArid=geoGeo.lon<-102&&geoGeo.lat>30&&geoGeo.lat<43.5;
+    const div=z===15?48:z===10?26:16,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
+    const baseTint=isArid?0x8a755b:z===15?0x3f4e39:0x3f4e48;
+    const mat=new T.MeshStandardMaterial({color:baseTint,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+    if(z===15){
+      groundDetail(mat,materials.common.wet);
+    }else{
+      t.tileOffset={value:new T.Vector2(t.ox-originX,t.oz-originZ)};
       mat.onBeforeCompile=s=>{
         s.uniforms.inner=z===10?nearBounds:middleBounds;
-        s.uniforms.tileBase={value:new T.Vector2(t.ox,t.oz)};
-        s.vertexShader='uniform vec2 tileBase;varying vec2 terrainGPS;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainGPS=position.xz+tileBase;');
-        s.fragmentShader='uniform vec4 inner;varying vec2 terrainGPS;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(all(greaterThanEqual(terrainGPS,inner.xy))&&all(lessThan(terrainGPS,inner.zw))) discard;');
+        s.uniforms.tileOffset=t.tileOffset;
+        s.vertexShader='uniform vec2 tileOffset;varying vec2 terrainRel;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainRel=position.xz+tileOffset;');
+        s.fragmentShader='uniform vec4 inner;varying vec2 terrainRel;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(all(greaterThanEqual(terrainRel,inner.xy))&&all(lessThan(terrainRel,inner.zw))) discard;');
       };
     }
     const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=z===15;mesh.userData.ownMaterial=true;t.group.add(mesh);t.surface=mesh;
     if(z===15)displace(t);else{mesh.position.y=z===10?-120:-520;mesh.visible=false;}
     const signal=t.controller.signal;
     if(z!==15){
-      // Smooth bilinear elevation for distant mountain/horizon tiles (no nearest-neighbor cliffs!)
-      fetchTile(tileURL(sources.height,z,x,y),signal,14).then(pixels).then(raw=>{
+      fetchTile(tileURL(sources.height,z,x,y),signal,12).then(pixels).then(raw=>{
         if(signal.aborted)return;
         const heights=decodeTerrariumDEM(raw.data,raw.width,raw.height,1);
         const p=geo.attributes.position;
@@ -232,6 +285,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         }
         p.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();
         mesh.position.y=z===10?-.45:-1.8;
+        if(t.texture)mesh.visible=true;
       }).catch(()=>{});
     }
     t.task=aerialTile(z,x,y,signal,priority).then(terrainTexture).then(texture=>{
@@ -242,39 +296,53 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         displace(t);
       }
       mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
-    }).catch(()=>{if(!signal.aborted){t.retry=performance.now()+25000;failures++;}});
+    }).catch(()=>{
+      if(!signal.aborted){
+        // Procedural biome fallback texture guarantees zero white/blank tiles even when an upstream CDN hiccups!
+        const fb=makeBiomeFallbackTexture(geoGeo.lat,geoGeo.lon);
+        t.texture=fb;
+        mat.map=fb;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
+        if(z===15)displace(t);
+        t.retry=performance.now()+35000;
+        failures++;
+      }
+    });
     return t;
   }
 
   function schedule(p,first=false){
     const {u,v}=data.uv(p.x,p.z),a=Math.floor(u*32768),b=Math.floor(v*32768);
-    // Inner nine first. Request outer and horizon rings on subsequent updates.
-    const radius=first?1:3;
-    function bounds(z,r,uniform){
+    const radius=first?Math.min(2,streamCfg.nearRadius):streamCfg.nearRadius;
+    const midRad=first?1:streamCfg.midRadius;
+    const farRad=streamCfg.farRadius;
+    function setBounds(z,r,target){
       const n=2**z,x=Math.floor(u*n),y=Math.floor(v*n),pa=data.local((x-r)/n,(y-r)/n),pb=data.local((x+r+1)/n,(y+r+1)/n);
-      uniform.value.set(pa.x,pa.z,pb.x,pb.z);
+      target[0]=pa.x;target[1]=pa.z;target[2]=pb.x;target[3]=pb.z;
     }
-    bounds(15,radius,nearBounds);bounds(10,3,middleBounds);
+    setBounds(15,radius,absNearBounds);
+    setBounds(10,midRad,absMiddleBounds);
+    syncOriginUniforms();
+
     for(let r=0;r<=radius;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
       const x=a+dx,y=b+dz;
       imageTile(x,y,15,r);
-      // ALWAYS request DEM for every z=15 tile in radius so outer tiles never collapse to flat y=0 cliffs!
-      // Full vectors (buildings/roads) load out to r<=2 for rich skylines and crisp aerial views.
-      requestChunk(x>>1,y>>1,r<=(first?1:2));
+      requestChunk(x>>1,y>>1,r<=(first?1:streamCfg.vectorRadius));
       if(!first&&r===0){const tile=images.get([15,x,y].join('/'));
         if(tile&&!tile.normalRequested){tile.normalRequested=true;reliefTexture(tile).then(tex=>{if(tile.controller.signal.aborted)tex.dispose();else{tile.surface.material.normalMap=tex;tile.surface.material.needsUpdate=true;}}).catch(()=>{});}}
     }
-    if(!first)for(const z of [10,8]){
-      const rad=z===10?3:2,x=Math.floor(u*2**z),y=Math.floor(v*2**z);
+    // Request mid-horizon z=10 tiles immediately (even on first=true) so high-elevation NV/UT spawns never stare into blank fog!
+    for(const [z,rad] of first?[[10,1]]:[[10,midRad],[8,farRad]]){
+      const x=Math.floor(u*2**z),y=Math.floor(v*2**z);
       for(let r=0;r<=rad;r++)for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)
-        if(Math.max(Math.abs(i),Math.abs(j))===r)imageTile(x+i,y+j,z,12+r);
+        if(Math.max(Math.abs(i),Math.abs(j))===r)imageTile(x+i,y+j,z,10+r);
     }
     for(const [key,t] of images){
-      const r=t.z===8?2:3;if(Math.abs(t.x-Math.floor(u*2**t.z))>r||Math.abs(t.y-Math.floor(v*2**t.z))>r){release(t);images.delete(key);}
+      const r=t.z===8?farRad:t.z===10?midRad:radius;
+      if(Math.abs(t.x-Math.floor(u*2**t.z))>r||Math.abs(t.y-Math.floor(v*2**t.z))>r){release(t);images.delete(key);}
     }
-    // Keep z=14 DEM chunks out to ±2 so every visible z=15 tile keeps live continuous terrain elevation.
-    for(const [key,c] of tiles)if(Math.abs(c.x-(a>>1))>2||Math.abs(c.y-(b>>1))>2){release(c);tiles.delete(key);graphDirty=true;data.version++;}
+    const keep=Math.max(streamCfg.chunkKeep,Math.ceil(radius/2)+1);
+    for(const [key,c] of tiles)if(Math.abs(c.x-(a>>1))>keep||Math.abs(c.y-(b>>1))>keep){release(c);tiles.delete(key);graphDirty=true;data.version++;}
   }
 
   function roads(){
@@ -284,30 +352,71 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     for(const c of tiles.values())for(const strip of c.features?.strips??[]){
       if(strip.width<30||strip.points.length<2)continue;const first=strip.points[0],last=strip.points.at(-1);
       const a=[first.x+c.ox,first.z+c.oz],b=[last.x+c.ox,last.z+c.oz],terminal=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-      const near=data.meta.spawns.filter(p=>p.name.endsWith('Airport')).sort((p,q)=>Math.hypot(p.x-terminal[0],p.z-terminal[1])-Math.hypot(q.x-terminal[0],q.z-terminal[1]))[0];
-      const code=near&&Math.hypot(near.x-terminal[0],near.z-terminal[1])<5000?({8:'KJFK',9:'KLGA',10:'KLAX'}[near.id]??'Local'):'Local';
+      const near=data.meta.spawns.filter(p=>p.name.includes('Airport')).sort((p,q)=>Math.hypot(p.x-terminal[0],p.z-terminal[1])-Math.hypot(q.x-terminal[0],q.z-terminal[1]))[0];
+      const code=near&&Math.hypot(near.x-terminal[0],near.z-terminal[1])<5000?({15:'KJFK',16:'KLGA',17:'KLAX'}[near.id]??'Local'):'Local';
       fields.push({code,terminal,runways:[{name:strip.name||'Runway',a,b,width:strip.width}]});
     }data.meta.airports=fields;
   }
 
   async function prepare(p){
+    // Snap floating origin immediately to the target destination so Float32 precision is millimeter-accurate anywhere in the USA!
+    originX=p.x;originZ=p.z;centerKey='';
     schedule(p,true);
-    const {u,v}=data.uv(p.x,p.z),c=requestChunk(Math.floor(u*16384),Math.floor(v*16384),true);
-    if(p.livePoint||p.marina)await c.task;else await Promise.race([c.task,sleep(2800)]);
+    const {u,v}=data.uv(p.x,p.z);
+    const cx=Math.floor(u*16384),cy=Math.floor(v*16384);
+    const ix=Math.floor(u*32768),iy=Math.floor(v*32768);
+    const c=requestChunk(cx,cy,true);
+    const centerImg=images.get([15,ix,iy].join('/'));
+    const waits=[c.task,centerImg?.task].filter(Boolean);
+    await Promise.race([Promise.allSettled(waits),sleep(p.livePoint?4800:3400)]);
+    // If clicking a rural/lake/forest GPS point in Live Atlas, wait briefly for ESA WorldCover so lakes & forests are live immediately!
+    if(p.livePoint&&c.enrichTask){
+      await Promise.race([c.enrichTask,sleep(2100)]);
+    }
+    // Guarantee every loaded z=15 tile around p is displaced to exact DEM height before the first frame renders!
+    for(const image of images.values())if(image.z===15)displace(image);
     if(graphDirty)roads();
     if(c.features){
+      const currentCell=c.features.cell(p.x-c.ox,p.z-c.oz);
+      // If user explicitly clicked a lake/river on the map (cell===10), spawn them RIGHT IN THE WATER!
+      if(p.livePoint&&currentCell===10){
+        return;
+      }
       let best=Infinity;
       for(const r of c.features.roads)for(let i=1;i<r.points.length;i++){
         const a=r.points[i-1],b=r.points[i],dx=b.x-a.x,dz=b.z-a.z;
         const f=clamp(((p.x-c.ox-a.x)*dx+(p.z-c.oz-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
         const x=c.ox+a.x+dx*f,z=c.oz+a.z+dz*f,gap=Math.hypot(x-p.x,z-p.z);
         if(gap<best){best=gap;c.spawn={x,z,heading:Math.atan2(dx,dz)};}
-      }if(best<180&&!p.marina)Object.assign(p,c.spawn);
+      }
+      // For explicit GPS clicks, only snap if they clicked near a road (<28m); otherwise honor exact forest/desert click!
+      const snapRadius=p.livePoint?28:180;
+      if(best<snapRadius&&!p.marina){
+        Object.assign(p,c.spawn);
+      }else if(currentCell===5){
+        // Gently nudge out of a building footprint to nearest open ground
+        for(const rad of [6,12,20,32]){
+          let found=false;
+          for(let k=0;k<12;k++){
+            const ang=k*Math.PI/6,nx=p.x+Math.cos(ang)*rad,nz=p.z+Math.sin(ang)*rad;
+            if(data.getCell(nx,nz)!==5){p.x=nx;p.z=nz;found=true;break;}
+          }
+          if(found)break;
+        }
+      }
     }
   }
   airports.nearest=(x,z)=>data.meta.airports.find(f=>Math.hypot(x-f.terminal[0],z-f.terminal[1])<1700);
   await prepare(data.startPoint);course.spawn(data.startPoint);
-  return {airports,prepare,setSnow(amount){materials.common.snow=amount;},get night(){return dark>.55;},get wetness(){return rain;},
+  return {
+    airports,prepare,
+    setSnow(amount){materials.common.snow=amount;},
+    setRenderDistance(scale){
+      streamCfg=computeStreamConfig(scale);
+      centerKey='';
+    },
+    get night(){return dark>.55;},
+    get wetness(){return rain;},
     update(camera,p,t,wet,fog,state){
       if(stopped)return;
       const {u,v}=data.uv(p.x,p.z),key=Math.floor(u*32768)+'/'+Math.floor(v*32768)+'/'+Math.floor(t/12);
@@ -324,14 +433,13 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       sun.color.setRGB(1,.92-.25*sunset,.81-.42*sunset);
       scene.environmentIntensity=(.95-.78*dark)*(1-.28*wet);
       sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on');
-      // Synchronize fog, sky horizon, and water reflection colors seamlessly
       const horiz=materials.common.horizonColor.value;
       horiz.copy(dayHorizon).lerp(goldenHorizon,sunset*.82).lerp(stormHorizon,wet*.68).lerp(nightHorizon,dark);
       materials.common.zenithColor.value.copy(dayZenith).lerp(goldenZenith,sunset).lerp(nightZenith,dark);
       scene.background.copy(horiz);scene.fog.color.copy(horiz);
-      const density=.0000072+fog*.00062+wet*.000040;
+      const density=(.0000064*streamCfg.fogScale)+fog*.00058+wet*.000036;
       scene.fog.density=density;
-      if(camera.far!==160000){camera.far=160000;camera.updateProjectionMatrix();}
+      if(camera.far!==streamCfg.cameraFar){camera.far=streamCfg.cameraFar;camera.updateProjectionMatrix();}
       const uniforms=materials.common;
       uniforms.time.value=t;uniforms.wet.value=wet;uniforms.night.value=dark;
       uniforms.sunset.value=sunset;uniforms.fogDensity.value=density;
@@ -341,12 +449,15 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         uniforms.trail.value[trailIndex++%12].set(p.x,p.z,t,Math.min(1,Math.abs(state.v)/10));trailTime=t;
       }
       const geoPos=geographic(u,v);
-      bubble.update(p,tiles.values(),data.version,t,dark,geoPos.lat);
-      relief.update(camera.position,tiles.values(),data.version);
+      bubble.update(p,tiles.values(),data.version,t,dark,geoPos.lat,geoPos.lon,streamCfg.bubbleRadius);
+      relief.update(camera.position,tiles.values(),data.version,streamCfg.reliefRadius);
       if(info)info.textContent=(failures?'Live USA · Some layers retrying':'Live USA')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
     },
     render(camera,draw){
-      if(Math.hypot(camera.position.x-originX,camera.position.z-originZ)>2000){originX=camera.position.x;originZ=camera.position.z;}
+      if(Math.hypot(camera.position.x-originX,camera.position.z-originZ)>2000){
+        originX=camera.position.x;originZ=camera.position.z;
+        syncOriginUniforms();
+      }
       materials.common.origin.value.set(originX,originZ);
       const x=camera.position.x,z=camera.position.z;
       scene.position.set(-originX,0,-originZ);camera.position.x-=originX;camera.position.z-=originZ;

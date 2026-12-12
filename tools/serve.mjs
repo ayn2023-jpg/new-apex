@@ -3,6 +3,7 @@ import {createReadStream} from 'node:fs';
 import {realpath,stat} from 'node:fs/promises';
 import {extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {attachMultiplayerServer} from './multiplayer-server.mjs';
 
 const root=fileURLToPath(new URL('../dist',import.meta.url));
 const defaultPack=fileURLToPath(new URL('../asset-pack',import.meta.url));
@@ -30,7 +31,7 @@ function parseRange(value,size){
   return Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&start<=end&&start<size?{start,end}:null;
 }
 
-createServer(async (req,res)=>{
+const server=createServer(async (req,res)=>{
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405,{Allow:'GET, HEAD'}).end();return;}
   try{
     const path=decodeURIComponent(new URL(req.url,'http://'+host).pathname);
@@ -48,7 +49,11 @@ createServer(async (req,res)=>{
     if(req.method==='HEAD'){res.end();return;}
     createReadStream(file,range??undefined).on('error',()=>res.destroy()).pipe(res);
   }catch{if(!res.headersSent)res.writeHead(404).end();else res.destroy();}
-}).listen(port,host,function(){
-  console.log('Apex Motorworld: http://'+host+':'+this.address().port);
+});
+
+attachMultiplayerServer(server,{path:'/ws'});
+
+server.listen(port,host,function(){
+  console.log('Grand Touring 1:1: http://'+host+':'+this.address().port+' (WebSocket /ws active)');
   if(pack)console.log('Full-quality assets: '+pack);
 });

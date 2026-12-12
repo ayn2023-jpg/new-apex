@@ -7,6 +7,7 @@ import {
   computeSteerLimit,
   computeSelfAlignSteer,
 } from './vehicle-dynamics.js';
+import { sampleRoadImperfection } from './road-surface.js';
 
 const gravity=9.81;
 const approach=(old,target,rate,dt)=>mix(old,target,1-Math.exp(-rate*dt));
@@ -19,7 +20,7 @@ export function createVehicle(car,course,traffic=null) {
   function reset(s=25) {
     const p=open?(s?.recover?safePose:course.spawn(s))||course.spawn():course.sample(s);
     if(!s?.recover) {safePose={...p};dryTime=0;}
-    Object.assign(state,{x:p.x,z:p.z,yaw:p.heading,v:0,lateral:0,rotation:0,steer:0,gear:1,rpm:car.idle,shift:0,load:0,slip:0,roll:0,pitch:0,throttle:0,brake:0,hit:0,reverseHold:0,reverseReady:false,brakeDown:false,parked:false,surface:'road',
+    Object.assign(state,{x:p.x,z:p.z,yaw:p.heading,v:0,lateral:0,rotation:0,steer:0,gear:1,rpm:car.idle,shift:0,load:0,slip:0,roll:0,pitch:0,bumpHeave:0,bumpVel:0,potholeHit:0,throttle:0,brake:0,hit:0,reverseHold:0,reverseReady:false,brakeDown:false,parked:false,surface:'road',
       fuel:s?.recover?state.fuel:1,damage:s?.recover?Math.min(.32,state.damage):0,waterDepth:0,flood:0,submergedFor:0,stall:0,repairing:false,panels:[0,0,0,0],damagePoints:new Float32Array([0,1,0,-1,1,0,-1,0]),impact:null,impactSequence:state.impactSequence??0,burnout:0,road:course.locate(p.x,p.z),
       fuelAmount:s?.recover?state.fuelAmount:economy.capacity,fuelUnit:economy.unit,rateUnit:economy.rateUnit,
       systems:{powertrain:0,frontLeft:0,frontRight:0,rearLeft:0,rearRight:0},
@@ -210,7 +211,33 @@ export function createVehicle(car,course,traffic=null) {
     if(depth>0){s.lateral*=Math.exp(-depth*2.9*dt);s.rotation*=Math.exp(-depth*.95*dt);}
     if (speed<.18&&drivePedal<.08&&(Math.abs(incline)<.14||brakingPedal>.12||input.hand)) s.v=0;
     s.load=approach(s.load,longAccel,7.5,dt);
-    s.pitch=approach(s.pitch,-clamp(longAccel*.0068,-.065,.065),9.2*(car.suspensionResponse??1),dt);
+    // Four-wheel road surface imperfections (potholes, expansion joints, uneven off-road terrain)
+    let bumpPitch=0,bumpRoll=0,bumpTarget=0,potholeKick=0;
+    if(depth<.05&&speed>.8){
+      const fxW=Math.sin(s.yaw),fzW=Math.cos(s.yaw),rxW=fzW,rzW=-fxW;
+      const halfL=car.wheelbase*.48,halfT=(car.track??1.62)*.5;
+      const fl=sampleRoadImperfection(s.x+fxW*halfL-rxW*halfT,s.z+fzW*halfL-rzW*halfT,s.surface);
+      const fr=sampleRoadImperfection(s.x+fxW*halfL+rxW*halfT,s.z+fzW*halfL+rzW*halfT,s.surface);
+      const rl=sampleRoadImperfection(s.x-fxW*halfL-rxW*halfT,s.z-fzW*halfL-rzW*halfT,s.surface);
+      const rr=sampleRoadImperfection(s.x-fxW*halfL+rxW*halfT,s.z-fzW*halfL+rzW*halfT,s.surface);
+      const spdGain=clamp(speed/14,0.2,1.35);
+      bumpTarget=(fl.heightOffset+fr.heightOffset+rl.heightOffset+rr.heightOffset)*.25;
+      bumpPitch=((fl.heightOffset+fr.heightOffset)-(rl.heightOffset+rr.heightOffset))*.16*spdGain;
+      bumpRoll=((fl.heightOffset+rl.heightOffset)-(fr.heightOffset+rr.heightOffset))*.22*spdGain;
+      const maxHit=Math.max(Math.abs(fl.bumpImpulse),Math.abs(fr.bumpImpulse),Math.abs(rl.bumpImpulse),Math.abs(rr.bumpImpulse));
+      potholeKick=(fl.steerKick+fr.steerKick)*.5*spdGain;
+      if((fl.isPothole||fr.isPothole)&&speed>4){
+        s.steer=clamp(s.steer+potholeKick*dt*7.5,-.65,.65);
+        s.potholeHit=Math.max(s.potholeHit??0,clamp(maxHit*.28*spdGain,0,.42));
+      }
+    }
+    s.potholeHit=Math.max(0,(s.potholeHit??0)-dt*2.8);
+    // Damped spring heave so suspension compresses and rebounds naturally over potholes
+    const springF=(bumpTarget-(s.bumpHeave??0))*120-(s.bumpVel??0)*14;
+    s.bumpVel=clamp((s.bumpVel??0)+springF*dt,-1.6,1.6);
+    s.bumpHeave=clamp((s.bumpHeave??0)+s.bumpVel*dt,-.11,.09);
+    s.pitch=approach(s.pitch,-clamp(longAccel*.0068,-.065,.065)+clamp(bumpPitch,-.032,.032),9.2*(car.suspensionResponse??1),dt);
+    s.roll=clamp(s.roll+clamp(bumpRoll,-.035,.035)*dt*6.5,-.11,.11);
     const oldX=s.x,oldZ=s.z,oldYaw=s.yaw,from={x:oldX,z:oldZ,yaw:oldYaw};
     s.yaw=wrapAngle(s.yaw+s.rotation*dt);
     const fx=Math.sin(s.yaw),fz=Math.cos(s.yaw);

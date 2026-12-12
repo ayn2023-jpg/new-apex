@@ -18,7 +18,7 @@ export function architecture(tags,id,ring,tile,height) {
   else if(/apartments|residential|hotel/.test(use)&&height>19)kind=seed<.54?BALCONY:STONE;
   else if(height>50)kind=seed<.30?STONE:seed<.64?GLASS:seed<.86?RIBBON:BALCONY;
   else if(height>18)kind=seed<.34?LOFT:seed<.58?STONE:seed<.82?RIBBON:BALCONY;
-  else if(area<215&&height<13)kind=HOUSE;
+  else if(area<240&&height<13)kind=HOUSE;
   else if(area>1800&&height<14)kind=SHED;
   else kind=seed<.42?ROW:seed<.72?LOFT:STONE;
   const levels=Number(tags['building:levels']??tags.levels);
@@ -40,28 +40,28 @@ export function wallEdges(ring,base,top,profile,size) {
   return edges;
 }
 
-// Nearby walls receive crisp 3D architectural relief: pilasters, mullions, cornices,
-// cantilevered balconies, and street-level storefront canopies & columns.
+// Nearby walls receive crisp 3D architectural relief: deeper pilasters, mullions, cornices,
+// cantilevered balconies, residential porches, and street-level storefront canopies & columns.
 export function facadeRelief(scene){
-  const root=new T.Group(),material=new T.MeshStandardMaterial({roughness:.66,metalness:.20});
-  const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),material,18000);
+  const root=new T.Group(),material=new T.MeshStandardMaterial({roughness:.64,metalness:.20});
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),material,24000);
   mesh.name='USA facade relief';mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
   root.add(mesh);scene.add(root);
   const transform=new T.Object3D(),color=new T.Color(),last=new T.Vector3(Infinity,0,0);
-  let version=-1;
-  function update(p,tiles,revision){
-    if(last.distanceToSquared(p)<12*12&&version===revision)return;
-    version=revision;last.copy(p);root.position.copy(p);mesh.count=0;
-    const near=[];
+  let version=-1,lastRadius=0;
+  function update(p,tiles,revision,radius=175){
+    if(last.distanceToSquared(p)<12*12&&version===revision&&Math.abs(radius-lastRadius)<15)return;
+    version=revision;lastRadius=radius;last.copy(p);root.position.copy(p);mesh.count=0;
+    const near=[],pad=radius+35;
     for(const t of tiles){
-      if(!t.features||p.x<t.ox-195||p.z<t.oz-195||p.x>t.ox+t.size+195||p.z>t.oz+t.size+195)continue;
+      if(!t.features||p.x<t.ox-pad||p.z<t.oz-pad||p.x>t.ox+t.size+pad||p.z>t.oz+t.size+pad)continue;
       const lx=p.x-t.ox,lz=p.z-t.oz;
       for(const e of t.features.walls){
         const along=T.MathUtils.clamp((lx-e.x)*e.tx+(lz-e.z)*e.tz,0,e.length);
         const side=(lx-e.x)*e.nx+(lz-e.z)*e.nz;
         if(side < -2)continue;
         const d=Math.hypot(lx-e.x-e.tx*along,lz-e.z-e.tz*along,Math.max(e.base-p.y,0,p.y-e.top));
-        if(d<165)near.push({e,t,d,along});
+        if(d<radius)near.push({e,t,d,along});
       }
     }
     near.sort((a,b)=>a.d-b.d);
@@ -81,46 +81,48 @@ export function facadeRelief(scene){
         color.setHex(tint).multiplyScalar(.76+.30*seed);mesh.setColorAt(mesh.count++,color);
       }
       const low=Math.max(0,Math.floor((p.y-e.base-75)/floor)),high=Math.min(Math.floor((e.top-e.base)/floor),Math.ceil((p.y-e.base+100)/floor));
-      const start=Math.max(0,along-95),stop=Math.min(e.length,along+95);
+      const start=Math.max(0,along-105),stop=Math.min(e.length,along+105);
       const coord=e.x*e.tx+e.z*e.tz;
       const first=Math.ceil((coord+start)/bay)*bay-coord;
       if(kind===STONE||kind===GLASS||kind===LOFT||kind===SHED){
-        const w=kind===GLASS?.078:kind===SHED?.19:kind===LOFT?.34:.44;
+        const w=kind===GLASS?.085:kind===SHED?.21:kind===LOFT?.38:.48;
         const y0=e.base+low*floor,y1=Math.min(e.top,e.base+(high+1)*floor);
-        for(let a=first;a<=stop;a+=bay)beam(a-w/2,a+w/2,(y0+y1)*.5,y1-y0,kind===STONE?.34:kind===GLASS?.14:.22);
+        for(let a=first;a<=stop;a+=bay)beam(a-w/2,a+w/2,(y0+y1)*.5,y1-y0,kind===STONE?.42:kind===GLASS?.18:.28);
       }
-      // Street-level retail awning / marquee canopy on urban commercial fronts
-      if(d<105&&low===0&&(kind===ROW||kind===LOFT||kind===STONE)&&e.length>5.5&&seed>.28&&e.top-e.base>6){
+      // Street-level retail awning / marquee canopy + flanking storefront pilasters on urban commercial fronts
+      if(d<120&&low===0&&(kind===ROW||kind===LOFT||kind===STONE)&&e.length>5.2&&seed>.24&&e.top-e.base>5.5){
         const awningTint=awningColors[Math.floor(seed*awningColors.length)%awningColors.length];
-        beam(.6,e.length-.6,e.base+floor*.95,.26,1.15,awningTint,.02);
-        // Subtle storefront trim band below canopy
-        beam(0,e.length,e.base+floor*1.05,.22,.28,finish,0);
+        beam(.55,e.length-.55,e.base+floor*.95,.28,1.25,awningTint,.02);
+        beam(0,e.length,e.base+floor*1.06,.26,.34,finish,0);
+        beam(0,.34,e.base+floor*.5,floor,.36,finish,0);
+        beam(e.length-.34,e.length,e.base+floor*.5,floor,.36,finish,0);
       }
       for(let story=low;story<=high;story++){
         const y=e.base+story*floor;
         if(y+.28>=e.top)break;
         if(kind===RIBBON||kind===GLASS||kind===STONE&&story%3===0||kind===LOFT){
-          beam(0,e.length,y+.14,kind===RIBBON?.48:kind===GLASS?.085:.20,kind===RIBBON?.46:.21);
-        }else if(d<98){
+          beam(0,e.length,y+.14,kind===RIBBON?.52:kind===GLASS?.095:.24,kind===RIBBON?.54:.28);
+        }else if(d<115){
           for(let a=first-bay;a<stop;a+=bay){
             const mid=a+bay*.5;
             if(kind===BALCONY&&story>0&&((Math.floor((coord+a)/bay)+Math.floor(seed*17))%3!==0)){
-              beam(mid-bay*.40,mid+bay*.40,y+.13,.19,.88);
-              beam(mid-bay*.40,mid+bay*.40,y+.98,.048,.045,0x4e585f,.82);
-              for(const side of [-1,0,1])beam(mid+side*bay*.37-.024,mid+side*bay*.37+.024,y+.56,.82,.045,0x4b5154,.81);
+              beam(mid-bay*.41,mid+bay*.41,y+.13,.21,1.05);
+              beam(mid-bay*.41,mid+bay*.41,y+1.0,.052,.05,0x4e585f,.98);
+              for(const side of [-1,0,1])beam(mid+side*bay*.38-.026,mid+side*bay*.38+.026,y+.56,.86,.05,0x4b5154,.96);
             }else if(kind===ROW||kind===HOUSE){
-              beam(mid-bay*.34,mid+bay*.34,y+floor*.24,.12,.21);
-              beam(mid-bay*.34,mid+bay*.34,y+floor*.84,.17,.17);
+              // Window sill & upper lintel relief for deeper 3D facade shadow play
+              beam(mid-bay*.36,mid+bay*.36,y+floor*.23,.14,.28);
+              beam(mid-bay*.36,mid+bay*.36,y+floor*.84,.19,.24);
               if(kind===HOUSE&&story===0&&Math.abs(mid-e.length*.5)<bay*.6){
-                beam(mid-1.05,mid+1.05,y+2.72,.14,.92,0x685947);
-                beam(mid-.96,mid-.86,y+1.36,2.68,.11,0xd8d2c6,.78);
-                beam(mid+.86,mid+.96,y+1.36,2.68,.11,0xd8d2c6,.78);
+                beam(mid-1.15,mid+1.15,y+2.72,.16,1.10,0x685947);
+                beam(mid-1.05,mid-.93,y+1.36,2.68,.13,0xd8d2c6,.92);
+                beam(mid+.93,mid+1.05,y+1.36,2.68,.13,0xd8d2c6,.92);
               }
             }
           }
         }
       }
-      if(kind===STONE||kind===ROW||kind===LOFT)beam(0,e.length,e.top-.19,.36,.42);
+      if(kind===STONE||kind===ROW||kind===LOFT)beam(0,e.length,e.top-.19,.42,.52);
     }
     mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
   }

@@ -191,3 +191,176 @@ test('smoothRoadHeights enforces maximum drivable grade across steep DEM steps',
   }
 });
 
+import http from 'node:http';
+import WebSocket from 'ws';
+import { sampleRoadImperfection } from '../dist/road-surface.js';
+import { isBlankWhiteTile } from '../dist/world-sources.js';
+import { estimateBuildingHeight } from '../dist/world-vector.js';
+import { computeStreamConfig } from '../dist/worldStreamer.js';
+import { attachMultiplayerServer } from './multiplayer-server.mjs';
+
+test('sampleRoadImperfection is deterministic, zero in water, and creates realistic potholes and off-road bumps', () => {
+  const w = sampleRoadImperfection(12.3, 45.6, 'water');
+  assert.equal(w.heightOffset, 0);
+  assert.equal(w.bumpImpulse, 0);
+  assert.equal(w.isPothole, false);
+
+  const a1 = sampleRoadImperfection(101.25, -42.75, 'road');
+  const a2 = sampleRoadImperfection(101.25, -42.75, 'road');
+  assert.deepEqual(a1, a2, 'Road surface sampling must be deterministic');
+
+  // Scan road coordinates across multiple 14m cells to verify potholes exist with bounded dips
+  let potholeHits = 0;
+  let deepest = 0;
+  for (let x = 0; x < 280; x += 0.5) {
+    for (let z = 0; z < 70; z += 0.5) {
+      const s = sampleRoadImperfection(x, z, 'road');
+      if (s.isPothole) {
+        potholeHits++;
+        if (s.heightOffset < deepest) deepest = s.heightOffset;
+      }
+    }
+  }
+  assert.ok(potholeHits > 20, `Expected potholes across road span, found ${potholeHits}`);
+  assert.ok(deepest < -0.03 && deepest > -0.15, `Pothole depth should be realistic (3-15cm), got ${deepest}`);
+
+  const off = sampleRoadImperfection(15.4, 29.2, 'offroad');
+  assert.ok(off.roughness > 0.5, 'Off-road roughness should exceed road roughness');
+});
+
+test('isBlankWhiteTile rejects white/pale-grey placeholder imagery and accepts real satellite textures', () => {
+  const size = 64;
+  const white = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < white.length; i += 4) {
+    white[i] = 248; white[i + 1] = 248; white[i + 2] = 248; white[i + 3] = 255;
+  }
+  assert.equal(isBlankWhiteTile({ data: white, width: size, height: size }), true);
+
+  const paleGrey = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < paleGrey.length; i += 4) {
+    paleGrey[i] = 230; paleGrey[i + 1] = 231; paleGrey[i + 2] = 230; paleGrey[i + 3] = 255;
+  }
+  assert.equal(isBlankWhiteTile({ data: paleGrey, width: size, height: size }), true);
+
+  const satellite = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      satellite[i] = 72 + ((x * 7) % 85);
+      satellite[i + 1] = 95 + ((y * 5) % 60);
+      satellite[i + 2] = 52 + (((x + y) * 3) % 45);
+      satellite[i + 3] = 255;
+    }
+  }
+  assert.equal(isBlankWhiteTile({ data: satellite, width: size, height: size }), false);
+});
+
+test('estimateBuildingHeight respects explicit tags and scales realistically by US building class and footprint', () => {
+  assert.equal(estimateBuildingHeight({ height: '42.5' }, 400, 0.5), 42.5);
+  assert.equal(estimateBuildingHeight({ 'building:levels': '4' }, 400, 0.5), 13);
+  const houseH = estimateBuildingHeight({ building: 'house' }, 120, 0.5);
+  const officeH = estimateBuildingHeight({ building: 'commercial' }, 900, 0.5);
+  assert.ok(houseH >= 5 && houseH <= 9, `Small US house height should be 5-9m, got ${houseH}`);
+  assert.ok(officeH > houseH * 2, `Commercial height (${officeH}) should exceed residential (${houseH})`);
+});
+
+test('computeStreamConfig scales tile rings, detail radii, and far plane monotonically from Min to Max', () => {
+  const minCfg = computeStreamConfig(0.5);
+  const defaultCfg = computeStreamConfig(1.35);
+  const maxCfg = computeStreamConfig(2.5);
+  assert.ok(minCfg.nearRadius < maxCfg.nearRadius);
+  assert.ok(minCfg.vectorRadius < maxCfg.vectorRadius);
+  assert.ok(minCfg.midRadius < maxCfg.midRadius);
+  assert.ok(minCfg.bubbleRadius < defaultCfg.bubbleRadius && defaultCfg.bubbleRadius < maxCfg.bubbleRadius);
+  assert.ok(minCfg.cameraFar < maxCfg.cameraFar && maxCfg.cameraFar >= 250000);
+  assert.ok(maxCfg.fogScale < minCfg.fogScale, 'Max render distance should reduce fog density');
+});
+
+test('attachMultiplayerServer syncs two live clients in USA room with unmoderated chat and clean leave', async () => {
+  const server = http.createServer((_req, res) => { res.writeHead(200); res.end('ok'); });
+  const mp = attachMultiplayerServer(server, { path: '/ws' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  const connectClient = () => new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    const queue = [];
+    const waiters = [];
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString('utf8'));
+      if (waiters.length) waiters.shift()(msg);
+      else queue.push(msg);
+    });
+    const nextMsg = (predicate, timeoutMs = 3000) => new Promise((res, rej) => {
+      const idx = queue.findIndex(predicate);
+      if (idx >= 0) return res(queue.splice(idx, 1)[0]);
+      const timer = setTimeout(() => rej(new Error('Timed out waiting for WS message')), timeoutMs);
+      const check = (m) => {
+        if (predicate(m)) {
+          clearTimeout(timer);
+          res(m);
+        } else {
+          waiters.push(check);
+        }
+      };
+      waiters.push(check);
+    });
+    ws.on('open', () => resolve({ ws, nextMsg }));
+    ws.on('error', reject);
+  });
+
+  try {
+    const c1 = await connectClient();
+    const c2 = await connectClient();
+
+    c1.ws.send(JSON.stringify({ type: 'join', room: 'usa', name: 'NevadaGT', carId: 'vesper', paint: '#c83e2b', lat: 39.5296, lon: -119.8138 }));
+    const w1 = await c1.nextMsg((m) => m.type === 'welcome');
+    assert.equal(w1.room, 'usa');
+    assert.equal(w1.count, 1);
+
+    c2.ws.send(JSON.stringify({ type: 'join', room: 'usa', name: 'UtahRunner', carId: 'kestrel', paint: '#1f6feb', lat: 39.5297, lon: -119.8139 }));
+    const [w2, joinedOn1] = await Promise.all([
+      c2.nextMsg((m) => m.type === 'welcome'),
+      c1.nextMsg((m) => m.type === 'player:join'),
+    ]);
+    assert.equal(w2.count, 2);
+    assert.equal(joinedOn1.player.name, 'UtahRunner');
+
+    // Position state broadcast with GPS lat/lon
+    c1.ws.send(JSON.stringify({ type: 'state', x: 10, y: 1375, z: -20, lat: 39.53, lon: -119.81, yaw: 1.2, v: 32, lights: true }));
+    const stateOn2 = await c2.nextMsg((m) => m.type === 'player:state');
+    assert.equal(stateOn2.id, w1.id);
+    assert.equal(stateOn2.lat, 39.53);
+    assert.equal(stateOn2.v, 32);
+
+    // Unmoderated chat (preserves exact text including symbols without filtering)
+    const rawText = 'Meet at Hwy 50 Nevada! <raw> & unfiltered 100%';
+    c1.ws.send(JSON.stringify({ type: 'chat', text: rawText }));
+    const [chat1, chat2] = await Promise.all([
+      c1.nextMsg((m) => m.type === 'chat:msg'),
+      c2.nextMsg((m) => m.type === 'chat:msg'),
+    ]);
+    assert.equal(chat1.message.text, rawText);
+    assert.equal(chat2.message.text, rawText);
+    assert.equal(chat2.message.name, 'NevadaGT');
+
+    // Rename broadcast
+    c2.ws.send(JSON.stringify({ type: 'rename', name: 'MoabKing' }));
+    const renamedOn1 = await c1.nextMsg((m) => m.type === 'player:rename');
+    assert.equal(renamedOn1.name, 'MoabKing');
+
+    // Clean disconnect broadcast
+    c2.ws.close();
+    const leftOn1 = await c1.nextMsg((m) => m.type === 'player:leave');
+    assert.equal(leftOn1.id, w2.id);
+    assert.equal(leftOn1.count, 1);
+
+    c1.ws.close();
+  } finally {
+    await mp.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+

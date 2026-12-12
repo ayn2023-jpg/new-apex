@@ -32,12 +32,12 @@ function save(key,value) {
   catch { /* Storage can be disabled in a private browser. */ }
 }
 const old=read('apex-weather-settings');
-Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',usaSpawn:'0',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
+Object.assign(defaults,{resolution:'720',viewDistance:'standard',renderDistance:'1.35',playerName:'Driver-'+Math.floor(100+Math.random()*899),abs:'on',pursuit:'on',usaSpawn:'0',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],usaSpawn:usaDestinations.map((_,i)=>String(i)),sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
 Object.assign(defaults,{ultraFx:'off',frameLimit:'60',adaptiveResolution:'on'});
 Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display'],adaptiveResolution:['on','off']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {
-  Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
+  Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',renderDistance:'0.85',frameLimit:'30'});
 }
 choices.landingAirport=['KJFK','KLGA'];
 for(const key of ['shuffle','aeb','laneAssist','blindSpot','damageModel','ducking'])choices[key]=['on','off'];
@@ -46,6 +46,8 @@ if(preferences.track==='sapporo')preferences.track='japan';
 const savedCar=preferences.car;
 for (const [key,values] of Object.entries(choices)) if (!values.includes(preferences[key])) preferences[key]=defaults[key];
 if (!Number.isFinite(Number(preferences.volume))) preferences.volume=defaults.volume;
+preferences.renderDistance=String(clamp(Number(preferences.renderDistance)||1.35,0.5,2.5));
+if (typeof preferences.playerName!=='string'||!preferences.playerName.trim()) preferences.playerName=defaults.playerName;
 for(const key of ['musicMix','engineMix','effectsMix'])preferences[key]=String(clamp(Number(preferences[key])||0,0,100));
 preferences.cruiseMph=String(clamp(Number(preferences.cruiseMph)||65,20,120));
 const bests=read('apex-weather-bests');
@@ -330,17 +332,50 @@ for(const [i,label] of cityDistricts.entries()){
   spawnGroups.get(borough).append(new Option(label,String(id)));
 }
 for(const [i,[name]] of usaDestinations.entries())$('usaSpawn').append(new Option(name,String(i)));
-for (const name of ['ultraFx','quality','resolution','viewDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','usaSpawn','spawn','sapporoSpawn']) {
+function formatRenderDistance(val){
+  const n=clamp(Number(val)||1.35,0.5,2.5);
+  const km=Math.round(n*13.5);
+  const tier=n<=0.75?'Minimum':n<=1.15?'Compact':n<=1.6?'Standard':n<=2.15?'Extended':'Maximum';
+  return {n,km,pct:Math.round(n*100),tier};
+}
+function syncRenderDistanceUI(val){
+  const {n,km,pct,tier}=formatRenderDistance(val);
+  preferences.renderDistance=String(n);
+  preferences.viewDistance=n<=0.85?'compact':n<=1.35?'standard':n<=1.9?'extended':'panorama';
+  if($('renderDistance'))$('renderDistance').value=String(n);
+  if($('hud-rd-slider'))$('hud-rd-slider').value=String(n);
+  if($('render-distance-readout'))$('render-distance-readout').textContent=`${tier} · ${km} km (${pct}%)`;
+  if($('hud-rd-badge'))$('hud-rd-badge').textContent=`${km} km`;
+  if($('hud-rd-label'))$('hud-rd-label').textContent=`${tier} · ${km} km (${pct}%)`;
+}
+for (const name of ['ultraFx','quality','resolution','renderDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','usaSpawn','spawn','sapporoSpawn']) {
   const el=$(name);
+  if(!el)continue;
   el.value=preferences[name];
   const update=()=>{
     preferences[name]=el.value;
+    if(name==='renderDistance')syncRenderDistanceUI(el.value);
     $('volume-readout').textContent=preferences.volume+'%';
     persist();
-    if(['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
+    if(['ultraFx','resolution','renderDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
   };
   el.addEventListener('input',update);
+}
+syncRenderDistanceUI(preferences.renderDistance);
+if($('hud-rd-slider')){
+  $('hud-rd-slider').addEventListener('input',()=>{
+    syncRenderDistanceUI($('hud-rd-slider').value);
+    persist();
+    session?.setGraphics({...preferences,refreshHint});
+  });
+}
+if($('hud-rd-toggle')&&$('hud-rd-popover')){
+  $('hud-rd-toggle').onclick=()=>{
+    const open=$('hud-rd-popover').hidden;
+    $('hud-rd-popover').hidden=!open;
+    $('hud-rd-toggle').setAttribute('aria-expanded',String(open));
+  };
 }
 $('volume-readout').textContent=preferences.volume+'%';
 $('asset-pack-picker').onchange=event=>{
@@ -467,9 +502,73 @@ function drawMinimap(race,now) {
     const sy=(race.z-meta.minZ)/meta.depth*height;
     const sw=240/scale*width/meta.width;
     const sh=184/scale*height/meta.depth;
-    minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
-    if(activeCity.live){for(const tile of activeCity.images.values())if(tile.z===15&&tile.texture?.image){const s=tile.size*scale;minimap.save();minimap.translate(120+(tile.ox-race.x)*scale,92+(tile.oz-race.z)*scale+s);minimap.scale(1,-1);minimap.drawImage(tile.texture.image,0,0,s,s);minimap.restore();}}
-    else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+    minimap.fillStyle='#101a24';minimap.fillRect(0,0,240,184);
+    if(activeCity.live){
+      // Draw coarse z=10 tiles first as continuous base, then crisp z=15 satellite imagery on top (never blank!)
+      for(const targetZ of [10,15]){
+        for(const tile of activeCity.images.values()){
+          if(tile.z!==targetZ||!tile.texture?.image)continue;
+          const sx=120+(tile.ox-race.x)*scale,sy=92+(tile.oz-race.z)*scale,s=tile.size*scale;
+          if(sx+s<0||sx>240||sy+s<0||sy>184)continue;
+          minimap.save();minimap.translate(sx,sy+s);minimap.scale(1,-1);
+          minimap.drawImage(tile.texture.image,0,0,s,s);minimap.restore();
+        }
+      }
+      // Crisp vector overlay: water, buildings, and road hierarchy directly from streamed chunks
+      minimap.save();
+      const viewHalf=145/Math.max(scale,.05);
+      for(const c of activeCity.chunks.values()){
+        if(!c.features)continue;
+        if(race.x<c.ox-viewHalf||race.x>c.ox+c.size+viewHalf||race.z<c.oz-viewHalf||race.z>c.oz+c.size+viewHalf)continue;
+        const ox=c.ox-race.x,oz=c.oz-race.z;
+        // Vector water bodies
+        if(c.features.minimapWater?.length){
+          minimap.fillStyle='rgba(26, 98, 148, 0.72)';
+          minimap.strokeStyle='rgba(92, 178, 224, 0.55)';
+          minimap.lineWidth=1;
+          for(const ring of c.features.minimapWater){
+            minimap.beginPath();
+            ring.forEach(([x,z],i)=>{const mx=120+(ox+x)*scale,my=92+(oz+z)*scale;i?minimap.lineTo(mx,my):minimap.moveTo(mx,my);});
+            minimap.closePath();minimap.fill();minimap.stroke();
+          }
+        }
+        // Raster ESA WorldCover lake water fallback (Minnesota lakes!)
+        if(c.features.rasterWaterCells&&!c.features.minimapWater?.length){
+          const cellPx=Math.max(1.5,(c.size/96)*scale);
+          minimap.fillStyle='rgba(26, 102, 152, 0.65)';
+          for(let j=0;j<96;j+=2)for(let i=0;i<96;i+=2){
+            if(!c.features.rasterWaterCells[j*96+i])continue;
+            const mx=120+(ox+(i/96)*c.size)*scale,my=92+(oz+(j/96)*c.size)*scale;
+            if(mx>-6&&mx<246&&my>-6&&my<190)minimap.fillRect(mx,my,cellPx*2.1,cellPx*2.1);
+          }
+        }
+        // Building footprints
+        if(scale>0.32&&c.features.minimapBuildings?.length){
+          minimap.fillStyle='rgba(220, 228, 238, 0.28)';
+          for(const ring of c.features.minimapBuildings){
+            minimap.beginPath();
+            ring.forEach(([x,z],i)=>{const mx=120+(ox+x)*scale,my=92+(oz+z)*scale;i?minimap.lineTo(mx,my):minimap.moveTo(mx,my);});
+            minimap.closePath();minimap.fill();
+          }
+        }
+        // Road network with casing (highways in gold, arterials bright, local streets crisp grey)
+        if(c.features.minimapRoads?.length){
+          minimap.lineCap='round';minimap.lineJoin='round';
+          for(const pass of [0,1]){
+            for(const r of c.features.minimapRoads){
+              if(r.points.length<2)continue;
+              minimap.beginPath();
+              r.points.forEach(([x,z],i)=>{const mx=120+(ox+x)*scale,my=92+(oz+z)*scale;i?minimap.lineTo(mx,my):minimap.moveTo(mx,my);});
+              const baseW=r.tier===2?4.2:r.tier===1?3.0:1.9;
+              minimap.lineWidth=pass===0?baseW+2:baseW;
+              minimap.strokeStyle=pass===0?'rgba(10,14,20,0.82)':r.tier===2?'#f0bd45':r.tier===1?'#e2e8f0':'#a8b5c4';
+              minimap.stroke();
+            }
+          }
+        }
+      }
+      minimap.restore();
+    }else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
     if(race.flying){
       minimap.save();
       minimap.lineWidth=1.4;
@@ -499,10 +598,30 @@ function drawMinimap(race,now) {
       minimap.beginPath();minimap.moveTo(x,y-5);minimap.lineTo(x+5,y);minimap.lineTo(x,y+5);minimap.lineTo(x-5,y);
       minimap.closePath();minimap.fill();
     }
-    minimap.fillStyle='#ced9e5';minimap.font='bold 11px sans-serif';minimap.fillText('N',9,16);
+    // Online multiplayer peer markers on minimap!
+    const peers=session?.getPeers?.()??[];
+    for(const peer of peers){
+      const px=120+(peer.x-race.x)*scale,py=92+(peer.z-race.z)*scale;
+      const inView=px>6&&px<234&&py>6&&py<178;
+      const clamped=inView?{x:px,y:py}:(()=>{const e=mapEdgePoint(px-120,py-92,110,82);return {x:120+e.x,y:92+e.y};})();
+      minimap.beginPath();minimap.arc(clamped.x,clamped.y,inView?4.2:3.2,0,Math.PI*2);
+      minimap.fillStyle='#34d399';minimap.fill();
+      minimap.strokeStyle='#081018';minimap.lineWidth=1.5;minimap.stroke();
+    }
+    // Crisp compass badge + dynamic scale bar
+    minimap.fillStyle='rgba(8,12,18,0.78)';minimap.fillRect(6,6,18,18);
+    minimap.fillStyle='#e54d33';minimap.font='bold 11px system-ui,sans-serif';minimap.fillText('N',11,19);
+    const barMeters=scale>0.65?50:scale>0.3?100:250;
+    const barPx=Math.round(barMeters*scale);
+    minimap.fillStyle='rgba(8,12,18,0.74)';minimap.fillRect(232-barPx-10,164,barPx+10,15);
+    minimap.fillStyle='#dce5ee';minimap.fillRect(232-barPx-5,174,barPx,2);
+    minimap.font='600 9px system-ui,sans-serif';minimap.fillText(barMeters+'m',232-barPx-4,172);
+    // Player heading cone + directional GT chevron
     minimap.save();
     minimap.translate(120,92);
     minimap.rotate(Math.PI-race.yaw);
+    minimap.beginPath();minimap.moveTo(0,0);minimap.arc(0,0,24,-Math.PI*.68,-Math.PI*.32);minimap.closePath();
+    minimap.fillStyle='rgba(229, 77, 51, 0.22)';minimap.fill();
     drawMapArrow(minimap);
     minimap.restore();
     return;
@@ -643,7 +762,10 @@ function leaveGame() {
   loadId++;
   session?.dispose();
   session=null;
+  window.__gtSession=null;
   infotainment.toggle(false);
+  if($('mp-panel'))$('mp-panel').hidden=true;
+  if($('hud-rd-popover'))$('hud-rd-popover').hidden=true;
   activeCity=null;lastRace=null;
   if(mapDialog.open)mapDialog.close();
   $('game').hidden=true;
@@ -655,6 +777,108 @@ function leaveGame() {
   document.body.dataset.state='title';
   if (tab==='garage') go('garage');
   else $('drive').querySelector('.start').focus({preventScroll:true});
+}
+
+function appendChatEntry(msg){
+  const log=$('mp-chat-log');
+  if(!log||!msg)return;
+  const row=document.createElement('div');
+  row.className='mp-chat-line';
+  const time=document.createElement('span');
+  time.className='mp-chat-time';
+  const d=new Date(msg.ts||Date.now());
+  time.textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const author=document.createElement('span');
+  author.className='mp-chat-name';
+  author.textContent=(msg.name||'Driver')+':';
+  const body=document.createElement('span');
+  // Strictly safe textContent binding (XSS-proof while keeping chat 100% unmoderated!)
+  body.textContent=msg.text||'';
+  row.append(time,author,body);
+  log.append(row);
+  while(log.children.length>80)log.firstChild.remove();
+  log.scrollTop=log.scrollHeight;
+}
+
+function renderMultiplayerPeers(peers,count){
+  if($('mp-count'))$('mp-count').textContent=String(Math.max(1,count||1));
+  const box=$('mp-peers');
+  if(!box)return;
+  box.replaceChildren();
+  if(!peers.length){
+    const empty=document.createElement('span');
+    empty.className='mp-peer-empty';
+    empty.textContent='Open lobby active · waiting for other drivers in this world';
+    box.append(empty);
+    return;
+  }
+  for(const peer of peers){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='mp-peer-btn';
+    btn.title='Teleport next to '+(peer.name||'Driver');
+    const dot=document.createElement('i');
+    dot.style.background=peer.paint||'#34d399';
+    const label=document.createElement('span');
+    label.textContent=peer.name||'Driver';
+    btn.append(dot,label);
+    btn.onclick=async()=>{
+      if(!session||!activeCity)return;
+      const target={x:peer.x+6,z:peer.z+6,heading:0,name:peer.name||'Online driver',livePoint:!!activeCity.live};
+      try{await session.respawn(target);toast('Joined '+(peer.name||'driver'));}
+      catch{toast('Could not teleport to driver');}
+    };
+    box.append(btn);
+  }
+}
+
+function setMultiplayerStatus(status,count){
+  if($('mp-dot'))$('mp-dot').dataset.state=status;
+  if($('mp-status-dot'))$('mp-status-dot').dataset.state=status;
+  if(count&&$('mp-count'))$('mp-count').textContent=String(count);
+}
+
+if($('mp-callsign')){
+  $('mp-callsign').value=preferences.playerName;
+  $('mp-callsign').addEventListener('change',()=>{
+    const clean=$('mp-callsign').value.trim().slice(0,24)||defaults.playerName;
+    $('mp-callsign').value=clean;
+    preferences.playerName=clean;
+    persist();
+    session?.setPlayerName(clean);
+  });
+}
+if($('mp-toggle')&&$('mp-panel')){
+  $('mp-toggle').onclick=()=>{
+    const open=$('mp-panel').hidden;
+    $('mp-panel').hidden=!open;
+    $('mp-toggle').setAttribute('aria-expanded',String(open));
+    if(open)$('mp-chat-input')?.focus();
+  };
+}
+if($('mp-close')&&$('mp-panel')){
+  $('mp-close').onclick=()=>{
+    $('mp-panel').hidden=true;
+    $('mp-toggle')?.setAttribute('aria-expanded','false');
+    $('world').querySelector('canvas')?.focus();
+  };
+}
+if($('mp-chat-form')&&$('mp-chat-input')){
+  $('mp-chat-form').onsubmit=(e)=>{
+    e.preventDefault();
+    const input=$('mp-chat-input');
+    const text=input.value.trim();
+    if(!text){$('world').querySelector('canvas')?.focus();return;}
+    if(session?.sendChat(text)){input.value='';}
+    else toast('Connecting to multiplayer lobby…');
+  };
+  $('mp-chat-input').addEventListener('keydown',(e)=>{
+    if(e.key==='Escape'){
+      e.preventDefault();e.stopPropagation();
+      $('mp-chat-input').blur();
+      $('world').querySelector('canvas')?.focus();
+    }
+  });
 }
 async function start() {
   if (!$('game').hidden) return;
@@ -705,6 +929,20 @@ async function start() {
     prepareMinimap(course);
     const created=await makeSession({
       host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
+      multiplayerHooks:{
+        onStatus:(st,cnt)=>setMultiplayerStatus(st,cnt),
+        onPlayers:(peers,cnt)=>renderMultiplayerPeers(peers,cnt),
+        onChatHistory:(list)=>{
+          const log=$('mp-chat-log');if(!log)return;
+          log.replaceChildren();
+          if(!list.length){
+            const sys=document.createElement('div');sys.className='mp-chat-sys';
+            sys.textContent='Connected to live '+chosen.name+' room. Press Enter to chat.';
+            log.append(sys);
+          }else for(const m of list)appendChatEntry(m);
+        },
+        onChatMessage:(msg)=>appendChatEntry(msg),
+      },
       reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
       requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
       requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
@@ -742,6 +980,19 @@ async function start() {
     });
     if(id!==loadId){created.dispose();return;}
     session=created;
+    window.__gtSession={
+      session:created,
+      data:activeCity,
+      async travelGPS(lat,lon,name='GPS'){
+        if(!activeCity?.live)return;
+        const {mercator}=await import('./world-sources.js');
+        const m=mercator(lat,lon);
+        const pt={...activeCity.local(m.u,m.v),heading:0,name,livePoint:true};
+        await created.respawn(pt);
+      },
+      setRenderDistance(v){syncRenderDistanceUI(v);persist();created.setGraphics({...preferences,refreshHint});},
+    };
+    if($('mp-room-badge'))$('mp-room-badge').textContent=chosen.id.toUpperCase();
     audio.setTracks(libraryTracks);
     session.selectAircraft($('aircraft-choice').value);
     $('loading').hidden=true;
@@ -767,8 +1018,12 @@ function openMap() {
   if(activeCity.live){
     const current=session,wasPaused=!$('paused').hidden;
     current.setPause(true);
-    openAtlas(activeCity,lastRace,{move:p=>current.respawn(p),waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
-      close:()=>{if(session===current&&!wasPaused)current.setPause(false);}});return;
+    openAtlas(activeCity,lastRace,{
+      move:p=>current.respawn(p),
+      waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
+      getPeers:()=>current.getPeers?.()??[],
+      close:()=>{if(session===current&&!wasPaused)current.setPause(false);}
+    });return;
   }
   const activeSession=session;
   $('map-title').textContent=activeCity.spec?.name??manhattan.name;
@@ -833,6 +1088,10 @@ function toggleCinema(){const e=$('ultraFx');e.value=e.value==='on'?'off':'on';e
 window.addEventListener('keydown',event=>{
   if(event.repeat||event.target.matches?.('input,textarea,select'))return;
   if(event.code==='F10'){event.preventDefault();toggleCinema();}
+  else if(event.key==='Enter'&&session&&$('paused').hidden&&!document.querySelector('dialog[open]')){
+    event.preventDefault();
+    if($('mp-panel')){$('mp-panel').hidden=false;$('mp-toggle')?.setAttribute('aria-expanded','true');$('mp-chat-input')?.focus();}
+  }
   else if(event.key==='/'&&!document.querySelector('dialog[open]')){event.preventDefault();const d=$('gfx-command');d.showModal();d.querySelector('input').value='/';d.querySelector('input').focus();}
 });
 $('gfx-command').querySelector('form').onsubmit=e=>{const input=e.currentTarget.querySelector('input');if(input.value.trim().toLowerCase()==='/gfx 10x')toggleCinema();};

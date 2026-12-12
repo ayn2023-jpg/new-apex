@@ -1,4 +1,4 @@
-import {architecture,wallEdges,HOUSE,STONE,GLASS,LOFT,ROW} from './us-architecture.js';
+import {architecture,wallEdges,HOUSE,STONE,GLASS,LOFT,ROW,SHED,BALCONY} from './us-architecture.js';
 import * as T from './vendor/three.module.js';
 import Pbf from './vendor/pbf.js';
 import {VectorTile,classifyRings} from './vendor/vector-tile.js';
@@ -6,21 +6,65 @@ import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {fetchTile,sources,tileURL} from './world-sources.js';
 import {composeSemanticGrid,computeCoastDistanceField,smoothRoadHeights} from './world-elevation.js';
 
+const tileJsonCache=new Map();
+async function getTileTemplate(source,signal){
+  let cached=tileJsonCache.get(source);
+  if(!cached){
+    const json=JSON.parse(await (await fetchTile(source,signal,-3)).text());
+    cached={template:json.tiles[0],maxzoom:json.maxzoom??14};
+    tileJsonCache.set(source,cached);
+  }
+  return cached;
+}
+
 async function vectorBlob(source,t,signal){
-  const json=JSON.parse(await (await fetchTile(source,signal,-3)).text());
-  const tile=json.tiles[0];if(t.z>json.maxzoom)throw Error('Vector zoom exceeds source maximum');
-  return fetchTile(new URL(tileURL(tile,t.z,t.x,t.y),source).href,signal,-2);
+  const {template,maxzoom}=await getTileTemplate(source,signal);
+  if(t.z>maxzoom)throw Error('Vector zoom exceeds source maximum');
+  return fetchTile(new URL(tileURL(template,t.z,t.x,t.y),source).href,signal,-2,true,true);
 }
+
 export async function vectors(t,signal){
-  let blob;
+  let blob=null;
   try{blob=await vectorBlob(sources.vector,t,signal);}
-  catch{signal.throwIfAborted();blob=await vectorBlob(sources.secondary,t,signal);}
-  return new VectorTile(new Pbf(new Uint8Array(await blob.arrayBuffer()))).layers;
+  catch{
+    signal.throwIfAborted();
+    try{blob=await vectorBlob(sources.secondary,t,signal);}
+    catch{
+      signal.throwIfAborted();
+      // Rural wilderness tiles (Nevada, Minnesota, Utah) may legitimately have no vector features.
+      return {};
+    }
+  }
+  if(!blob||!blob.size)return {};
+  try{
+    return new VectorTile(new Pbf(new Uint8Array(await blob.arrayBuffer()))).layers??{};
+  }catch{
+    return {};
+  }
 }
-export function buildVectorTile(tile,layers,materials){
+
+export function estimateBuildingHeight(tags,area,seed){
+  const levels=Number(tags['building:levels']??tags.levels);
+  const measured=Number.parseFloat(tags.render_height??tags.height);
+  if(Number.isFinite(measured)&&measured>=2.2)return Math.min(700,measured);
+  if(Number.isFinite(levels)&&levels>0)return Math.min(700,levels*3.25);
+  const use=[tags.building,tags.class,tags.use,tags['building:use']].join(' ').toLowerCase();
+  if(/garage|shed|barn|hut|cabin|bungalow/.test(use))return 4.2+seed*2.2;
+  if(/detached|house\b|semidetached|terrace|residential/.test(use))return area<160?5.2+seed*2.4:6.8+seed*3.4;
+  if(/warehouse|industrial|hangar|supermarket|retail/.test(use))return 6.8+seed*4.2;
+  if(/apartments|hotel|dormitory/.test(use))return 12.5+seed*11.0;
+  if(/office|commercial|civic|hospital|university/.test(use))return 11.5+seed*14.5;
+  if(/church|cathedral/.test(use))return 14.0+seed*8.5;
+  // Realistic area-based inference so rural/suburban homes aren't 9m cubes and urban blocks have depth
+  if(area<110)return 4.6+seed*2.2;
+  if(area<240)return 5.8+seed*2.9;
+  if(area<520)return 8.0+seed*5.5;
+  if(area<1400)return 10.5+seed*9.5;
+  return 9.0+seed*12.0;
+}
+
+export function buildVectorTile(tile,layers={},materials){
   const {size,group,height}=tile,dimension=1024;
-  // Independent alpha-only raster layers prevent Canvas 2D anti-aliasing from synthesizing
-  // phantom building (5) or fence (8/9) collision walls along shorelines, bridges, or curbs.
   function makeLayerCanvas(){
     const canvas=new OffscreenCanvas(dimension,dimension);
     const c=canvas.getContext('2d',{willReadFrequently:true});
@@ -43,7 +87,6 @@ export function buildVectorTile(tile,layers,materials){
   tile.addRoofImage=(image)=>{
     if(!image.texture?.image)return;
     const x=(image.x&1)*256,y=(image.y&1)*256;
-    // Ground bitmaps arrive flipped for WebGL. Restore north-up rows for the roof atlas.
     roofContext.save();roofContext.translate(x,y+256);roofContext.scale(1,-1);
     roofContext.drawImage(image.texture.image,0,0,256,256);roofContext.restore();roofAtlas.needsUpdate=true;
   };
@@ -51,6 +94,7 @@ export function buildVectorTile(tile,layers,materials){
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
   const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[];
+  const minimapRoads=[],minimapWater=[],minimapBuildings=[];
   function batch(material,geo){
     const plain=geo.index?geo.toNonIndexed():geo;if(plain!==geo)geo.dispose();
     if(!batches.has(material))batches.set(material,[]);batches.get(material).push(plain);
@@ -70,7 +114,6 @@ export function buildVectorTile(tile,layers,materials){
     for(let i=0;i<layer.length;i++){
       const f=layer.feature(i);if(f.type!==3)continue;
       for(const polygon of classifyRings(f.loadGeometry())){
-        // Clip MVT buffer coordinates to this tile before drawing its neighbour.
         const clipped=polygon.map(r=>clip(r.map(p=>[p.x*size/f.extent,p.y*size/f.extent]),size));
         if(clipped[0]?.length>=3)visit(clipped.filter(r=>r.length>=3),f.properties,f.id);
       }
@@ -82,6 +125,7 @@ export function buildVectorTile(tile,layers,materials){
   });
   polygons(layers.water??layers.water_polygons,(rings)=>{
     paintMask(waterLayer.ctx,rings);
+    if(rings[0]?.length>=3)minimapWater.push(rings[0]);
     const flat=new T.ShapeGeometry(shape(rings)).rotateX(-Math.PI/2);
     const geom=subdivideWater(flat,Math.max(22,size/56));flat.dispose();
     const pos=geom.attributes.position;
@@ -90,36 +134,37 @@ export function buildVectorTile(tile,layers,materials){
   });
   polygons(layers.building??layers.buildings,(rings,p,id)=>{
     const outer=rings[0],cx=outer.reduce((v,a)=>v+a[0],0)/outer.length,cz=outer.reduce((v,a)=>v+a[1],0)/outer.length;
-    const levels=Number(p['building:levels']??p.levels);
-    const measured=Number.parseFloat(p.render_height??p.height);
-    const top=Math.min(700,Number.isFinite(measured)?measured:levels>0?levels*3.15:9);
+    const rawArea=Math.abs(outer.reduce((acc,pt,i)=>{const q=outer[(i+1)%outer.length];return acc+pt[0]*q[1]-q[0]*pt[1];},0))*.5;
+    const preSeed=Math.abs(Math.sin(cx*0.137+cz*0.291+tile.x*1.7));
+    const top=estimateBuildingHeight(p,rawArea,preSeed);
     const bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
     if(bottom>=top)return;
     if(bottom<2){
       paintMask(buildingLayer.ctx,rings);
       paintMask(heightLayer.ctx,rings,'rgb('+Math.min(255,Math.floor(top/3))+','+Math.floor(top%3)*80+',0)');
+      if(minimapBuildings.length<1400&&outer.length>=3)minimapBuildings.push(outer);
     }
-    const base=Math.min(...outer.map(a=>height(...a)))-.28,roof=height(cx,cz)+top;
+    const base=Math.min(...outer.map(a=>height(...a)))-.32,roof=height(cx,cz)+top;
     const profile=architecture(p,id,outer,tile,top),seed=profile.seed;
     const unique=outer.filter((a,i)=>!i||a[0]!==outer[i-1][0]||a[1]!==outer[i-1][1]);
     if(unique.length>1&&unique[0][0]===unique.at(-1)[0]&&unique[0][1]===unique.at(-1)[1])unique.pop();
     const intact=rings.length===1&&unique.every(([x,z])=>x>.02&&x<size-.02&&z>.02&&z<size-.02);
     const rectangle=intact&&unique.length===4&&unique.every((q,i)=>{
       const a=unique[(i+3)%4],b=unique[(i+1)%4],ax=a[0]-q[0],az=a[1]-q[1],bx=b[0]-q[0],bz=b[1]-q[1];
-      return Math.abs(ax*bx+az*bz)<.09*Math.hypot(ax,az)*Math.hypot(bx,bz);
+      return Math.abs(ax*bx+az*bz)<.11*Math.hypot(ax,az)*Math.hypot(bx,bz);
     });
     const roofShape=p['roof:shape']??p.roof_shape;
     const whole=bottom===0&&!p['building:part'];
-    const hipped=rectangle&&((whole&&profile.kind===HOUSE&&!roofShape&&seed>.52)||/^(hipped|pyramidal)$/.test(roofShape));
-    const gabled=rectangle&&!hipped&&((whole&&profile.kind===HOUSE&&!roofShape&&seed>.12)||/^(gabled|gable)$/.test(roofShape));
-    const terrace=rectangle&&whole&&!roofShape&&(profile.kind===STONE||profile.kind===GLASS)&&top>34&&profile.area>220&&seed>.30;
-    const tieredCrown=terrace&&top>68&&seed>.52;
+    const hipped=rectangle&&((whole&&profile.kind===HOUSE&&!roofShape&&seed>.48)||/^(hipped|pyramidal)$/.test(roofShape));
+    const gabled=rectangle&&!hipped&&((whole&&profile.kind===HOUSE&&!roofShape&&seed>.08)||/^(gabled|gable)$/.test(roofShape));
+    const terrace=rectangle&&whole&&!roofShape&&(profile.kind===STONE||profile.kind===GLASS||profile.kind===BALCONY)&&top>28&&profile.area>180&&seed>.26;
+    const tieredCrown=terrace&&top>62&&seed>.48;
     const roofHeight=Number.parseFloat(p['roof:height']??p.roof_height);
     const crown=Math.min(
-      (top-bottom)*.5,
-      (gabled||hipped)?(roofHeight>0?roofHeight:Math.min(3.4,top*.26)):
+      (top-bottom)*.48,
+      (gabled||hipped)?(roofHeight>0?roofHeight:Math.min(3.6,top*.28)):
       tieredCrown?Math.min(18,top*.19):
-      terrace?Math.min(10,top*.125):0
+      terrace?Math.min(10,top*.13):0
     );
     const eaves=roof-crown,start=base+bottom;
     function skin(geometry){
@@ -130,7 +175,10 @@ export function buildVectorTile(tile,layers,materials){
       batch(building,geometry);
     }
     function mass(paths,lo,hi){
-      skin(new T.ExtrudeGeometry(shape(paths),{depth:Math.max(.25,hi-lo),bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,lo,0));
+      // Subtle bevel on podium/body edges softens harsh blocky silhouettes
+      const extrude=new T.ExtrudeGeometry(shape(paths),{depth:Math.max(.25,hi-lo),bevelEnabled:false});
+      extrude.rotateX(-Math.PI/2);extrude.translate(0,lo,0);
+      skin(extrude);
       walls.push(...wallEdges(paths[0],lo,hi,profile,size));
     }
     mass(rings,start,eaves);
@@ -151,20 +199,19 @@ export function buildVectorTile(tile,layers,materials){
         mass([tier1],eaves,roof);
         roofOutline=tier1;
       }
-      // Subtle cornice belt between podium and tower setback.
       for(let j=1;j<outer.length;j++){
         const [x,z]=outer[j-1],[xx,zz]=outer[j],len=Math.hypot(xx-x,zz-z);
         if(len<1||(x===xx&&(x===0||x===size))||(z===zz&&(z===0||z===size)))continue;
-        batch(materials.trim,new T.BoxGeometry(len+.15,.46,.32).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,eaves+.14,(zz+z)/2));
+        batch(materials.trim,new T.BoxGeometry(len+.22,.48,.40).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,eaves+.14,(zz+z)/2));
       }
     }
     if(gabled||hipped){
       const pts=unique.map(q=>new T.Vector3(q[0],eaves,q[1]));
       if(pts[0].distanceTo(pts[1])>pts[1].distanceTo(pts[2]))pts.push(pts.shift());
       const centerRoof=pts[0].clone().add(pts[1]).add(pts[2]).add(pts[3]).multiplyScalar(.25);
-      // Slight overhanging eaves for realistic residential silhouettes
-      const eavePts=pts.map(pt=>pt.clone().sub(centerRoof).multiplyScalar(1.045).add(centerRoof));
-      for(const pt of eavePts)pt.y=eaves;
+      // Generous overhanging residential eaves (1.07x) for authentic 3D depth & shadow line
+      const eavePts=pts.map(pt=>pt.clone().sub(centerRoof).multiplyScalar(1.07).add(centerRoof));
+      for(const pt of eavePts)pt.y=eaves-.10;
       let r0=eavePts[0].clone().lerp(eavePts[1],.5),r1=eavePts[3].clone().lerp(eavePts[2],.5);
       if(hipped){
         const inset=.22;
@@ -173,25 +220,28 @@ export function buildVectorTile(tile,layers,materials){
       }
       r0.y=r1.y=roof;
       const verts=[];
-      const tris=hipped
-        ? [[eavePts[0],r0,r1],[eavePts[0],r1,eavePts[3]],[r0,eavePts[1],eavePts[2]],[r0,eavePts[2],r1],[eavePts[0],eavePts[1],r0],[eavePts[3],r1,eavePts[2]]]
-        : [[eavePts[0],r0,r1],[eavePts[0],r1,eavePts[3]],[r0,eavePts[1],eavePts[2]],[r0,eavePts[2],r1],[eavePts[0],eavePts[1],r0],[eavePts[3],r1,eavePts[2]]];
+      const tris=[[eavePts[0],r0,r1],[eavePts[0],r1,eavePts[3]],[r0,eavePts[1],eavePts[2]],[r0,eavePts[2],r1],[eavePts[0],eavePts[1],r0],[eavePts[3],r1,eavePts[2]]];
       for(const tri of tris){
         if(new T.Vector3().subVectors(tri[1],tri[0]).cross(new T.Vector3().subVectors(tri[2],tri[0])).y<0)tri.reverse();
         for(const v of tri)verts.push(v.x,v.y,v.z);
       }
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
       g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(verts.length*2/3),2));g.computeVertexNormals();skin(g);
+      // Subtle brick chimney on residential pitched roofs
+      if(seed>.44&&top<14){
+        const chx=centerRoof.x+(r0.x-centerRoof.x)*.45,chz=centerRoof.z+(r0.z-centerRoof.z)*.45;
+        batch(materials.trim,new T.BoxGeometry(.65,crown+.9,.65).translate(chx,eaves+crown*.65,chz));
+      }
     }
-    // Architectural parapets, rooftop mechanical penthouses, water towers, and landmark spires
-    if(!gabled&&!hipped&&top>11&&roofOutline.length<48){
-      const rise=top>45?.72:.46;
+    // Parapets, stepped setbacks, rooftop penthouses, cedar water tanks, and landmark spires
+    if(!gabled&&!hipped&&top>8&&roofOutline.length<48){
+      const rise=top>45?.78:top>16?.52:.36;
       for(let j=1;j<roofOutline.length;j++){
         const [x,z]=roofOutline[j-1],[xx,zz]=roofOutline[j],len=Math.hypot(xx-x,zz-z);
         if(len<.6||(x===xx&&(x===0||x===size))||(z===zz&&(z===0||z===size)))continue;
-        batch(materials.trim,new T.BoxGeometry(len,rise,.26).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,roofTop+rise/2,(zz+z)/2));
+        batch(materials.trim,new T.BoxGeometry(len+.12,rise,.34).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,roofTop+rise/2,(zz+z)/2));
       }
-      if(top>22){
+      if(top>18){
         const inside=(x,z)=>(terrace?[roofOutline]:rings).reduce((hit,ring)=>{
           for(let i=0,j=ring.length-1;i<ring.length;j=i++){
             const a=ring[i],b=ring[j];
@@ -201,19 +251,16 @@ export function buildVectorTile(tile,layers,materials){
         },false);
         const serial=seed-Math.floor(seed);
         const dx=outer[1][0]-outer[0][0],dz=outer[1][1]-outer[0][1],yaw=-Math.atan2(dz,dx);
-        // Mechanical bulkhead / penthouse on larger roofs
-        if(top>36&&[[4.5,4.5],[-4.5,4.5],[4.5,-4.5],[-4.5,-4.5],[0,0]].every(([a,b])=>inside(cx+a,cz+b))){
+        if(top>34&&[[4.5,4.5],[-4.5,4.5],[4.5,-4.5],[-4.5,-4.5],[0,0]].every(([a,b])=>inside(cx+a,cz+b))){
           const mh=2.6+serial*2.8;
           const mw=4.8+serial*3.5,md=3.8+serial*2.4;
           batch(materials.trim,new T.BoxGeometry(mw,mh,md).rotateY(yaw).translate(cx,roofTop+mh*.5,cz));
-          // Iconic skyscraper spire / communication mast on tall landmark towers
           if(top>85&&seed>.42){
             const spireH=Math.min(34,top*.16+8);
             batch(materials.spire,new T.CylinderGeometry(.08,.48,spireH,8).translate(cx,roofTop+mh+spireH*.5,cz));
             batch(materials.spire,new T.BoxGeometry(1.4,1.2,1.4).rotateY(yaw).translate(cx,roofTop+mh+.6,cz));
           }
         }
-        // Classic American rooftop cedar water tank on mid-rise brick/stone buildings
         if((profile.kind===ROW||profile.kind===LOFT||profile.kind===STONE)&&top>22&&top<75&&seed>.62&&inside(cx+2.4,cz+2.4)&&inside(cx-2.4,cz-2.4)){
           const wx=cx+2.2*Math.cos(yaw),wz=cz-2.2*Math.sin(yaw);
           if(inside(wx,wz)){
@@ -222,7 +269,6 @@ export function buildVectorTile(tile,layers,materials){
             batch(materials.roofVent,new T.ConeGeometry(1.38,.95,12).translate(wx,roofTop+5.05,wz));
           }
         }
-        // HVAC chillers & rooftop vents
         const count=1+Math.floor(serial*3);
         for(let k=0;k<count;k++){
           const offset=(k-(count-1)*.5)*4.2,x=cx+offset*Math.cos(yaw),z=cz-offset*Math.sin(yaw);
@@ -235,9 +281,8 @@ export function buildVectorTile(tile,layers,materials){
       }
     }
   });
+
   function ribbon(points,width,offset,raise,material,ground,centerHeights=null){
-    // Share each cross-section between segments so curved curbs and markings have no wedge gaps.
-    // Blend cross-section elevation slightly toward smoothed centerline height to prevent twisted/jagged slopes.
     const pos=[],uv=[];let previous=null;let dist=0;
     for(let i=0;i<points.length;i++){
       const p=points[i],a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
@@ -330,12 +375,12 @@ export function buildVectorTile(tile,layers,materials){
     if(!layer)continue;
     for(let i=0;i<layer.length;i++){
       const f=layer.feature(i),p=f.properties,kind=p.class??p.kind??p.type;
-      if(f.type!==2||p.brunnel==='tunnel'||(!air&&!/motorway|trunk|primary|secondary|tertiary|minor|residential|service|street|unclassified/.test(kind)))continue;
+      if(f.type!==2||p.brunnel==='tunnel'||(!air&&!/motorway|trunk|primary|secondary|tertiary|minor|residential|service|street|unclassified|track/.test(kind)))continue;
       for(const line of f.loadGeometry()){
         const way=line.map(q=>new T.Vector3(q.x*size/f.extent,0,q.y*size/f.extent));
         if(way.length<2)continue;
         const highway=/motorway|trunk/.test(kind),arterial=/primary|secondary/.test(kind);
-        const w=air?(kind==='runway'?46:18):highway?16.2:arterial?11.8:7.4;
+        const w=air?(kind==='runway'?46:18):highway?16.2:arterial?11.8:kind==='track'?5.8:7.4;
         const curve=new T.CatmullRomCurve3(way,false,'centripetal'),length=curve.getLength();
         if(length<1)continue;
         const points=curve.getPoints(Math.min(400,Math.max(way.length-1,Math.ceil(length/7))));
@@ -349,7 +394,6 @@ export function buildVectorTile(tile,layers,materials){
         targetCtx.strokeStyle='#fff';
         targetCtx.lineCap='round';
         targetCtx.lineJoin='round';
-        // Carve road corridor cleanly so adjacent buildings never protrude as invisible bumps on roads.
         targetCtx.lineWidth=air?w+2:w+1.6;
         targetCtx.stroke();
         ribbon(points,w,0,.095,materials.road,ground,smoothY);
@@ -358,7 +402,13 @@ export function buildVectorTile(tile,layers,materials){
           ribbon(points,.24,w*.46,.13,materials.white,ground,smoothY);
           ribbon(points,.24,-w*.46,.13,materials.white,ground,smoothY);
         }else{
-          // NYC-grade American road markings: double yellow centerlines, dashed white multi-lane dividers, shoulder lines, & crosswalks
+          // Store crisp road polylines for accurate corner minimap rendering
+          const compactPts=[];
+          for(let j=0;j<points.length;j+=Math.max(1,Math.floor(points.length/24)))compactPts.push([points[j].x,points[j].z]);
+          const lastPt=points.at(-1);
+          if(compactPts.length&&compactPts.at(-1)[0]!==lastPt.x)compactPts.push([lastPt.x,lastPt.z]);
+          minimapRoads.push({points:compactPts,tier:highway?2:arterial?1:0});
+
           if(highway){
             ribbon(points,.13,.16,.128,materials.yellow,ground,smoothY);
             ribbon(points,.13,-.16,.128,materials.yellow,ground,smoothY);
@@ -373,13 +423,12 @@ export function buildVectorTile(tile,layers,materials){
             dashedRibbon(points,3.0,5.2,.12,-w*.245,.128,materials.white,ground,smoothY);
             ribbon(points,.13,w*.465,.128,materials.white,ground,smoothY);
             ribbon(points,.13,-w*.465,.128,materials.white,ground,smoothY);
-          }else{
+          }else if(kind!=='track'){
             dashedRibbon(points,2.8,4.6,.12,0,.126,materials.yellow,ground,smoothY);
             ribbon(points,.10,w*.465,.126,materials.white,ground,smoothY);
             ribbon(points,.10,-w*.465,.126,materials.white,ground,smoothY);
           }
-          // Zebra crosswalk bars near intersections on urban streets & arterials
-          if(!highway&&length>30&&points.length>=4){
+          if(!highway&&kind!=='track'&&length>30&&points.length>=4){
             const sIdx=Math.min(points.length-2,1);
             const eIdx=Math.max(1,points.length-2);
             const d0=points[sIdx+1].clone().sub(points[sIdx-1]).normalize();
@@ -388,18 +437,17 @@ export function buildVectorTile(tile,layers,materials){
             crosswalkAt(points[eIdx],d1.x,d1.z,w,ground,smoothY[eIdx]);
           }
           roads.push({points,width:w,mode:p.oneway===1?1:p.oneway===-1?2:0,speed:highway?31:arterial?17:12});
-          // Raised granite curbs & urban sidewalks flanking streets/arterials
           if(highway){
             ribbon(points,.34,w*.5+.16,.18,materials.trim,ground,smoothY);
             ribbon(points,.34,-w*.5-.16,.18,materials.trim,ground,smoothY);
-          }else{
+          }else if(kind!=='track'){
             ribbon(points,arterial?1.65:1.25,w*.5+(arterial?.86:.66),.175,materials.sidewalk,ground,smoothY);
             ribbon(points,arterial?1.65:1.25,-w*.5-(arterial?.86:.66),.175,materials.sidewalk,ground,smoothY);
             ribbon(points,.22,w*.5+.09,.205,materials.trim,ground,smoothY);
             ribbon(points,.22,-w*.5-.09,.205,materials.trim,ground,smoothY);
           }
           let next=14,idx=0;for(let j=1;j<points.length;j++){
-            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=highway?34:28;
+            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=highway?36:30;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();
             const side=(idx++%2===0||highway)?1:-1;
             fixtures.push({
@@ -423,7 +471,6 @@ export function buildVectorTile(tile,layers,materials){
     batch(materials.road,g);strips.push({polygon:ring,elev,width:0,points:[],name:p.ref??p.name});
   });
 
-  // Compose crisp, guaranteed anti-aliasing-free semantic cell grid (1, 2, 4, 5, 8, 10)
   const cells=composeSemanticGrid(dimension*dimension,{
     parkAlpha:parkLayer.ctx.getImageData(0,0,dimension,dimension).data,
     waterAlpha:waterLayer.ctx.getImageData(0,0,dimension,dimension).data,
@@ -442,7 +489,7 @@ export function buildVectorTile(tile,layers,materials){
   water.uniforms.coast={value:tex};tile.coast=tex;
   for(let z=4;z<size;z+=8)for(let x=4;x<size;x+=8)if(cell(x,z)===4){
     const seed=Math.sin(x*4.75+z*11.13)*43758.5,u=x+(seed-Math.floor(seed)-.5)*7,v=z+Math.sin(seed)*3;
-    if(cell(u,v)===4)trees.push({x:u,z:v,seed:Math.abs(Math.sin(seed))});
+    if(cell(u,v)===4)trees.push({x:u,z:v,seed:Math.abs(Math.sin(seed)),biome:10});
   }
   for(const [material,list] of batches){
     const geometry=mergeGeometries(list);for(const g of list)g.dispose();
@@ -468,7 +515,11 @@ export function buildVectorTile(tile,layers,materials){
       p.needsUpdate=true;geometry.computeBoundingSphere();
     }
   }
-  return {walls,roads,trees,fixtures,strips,cell,shore,refreshBorders,roofHeight(x,z){const i=gridIdx(x,z)*4;return Math.max(3,heightData[i]*3+heightData[i+1]/80);}};
+  return {
+    walls,roads,trees,fixtures,strips,cell,shore,refreshBorders,
+    minimapRoads,minimapWater,minimapBuildings,
+    roofHeight(x,z){const i=gridIdx(x,z)*4;return Math.max(3,heightData[i]*3+heightData[i+1]/80);}
+  };
 }
 function clip(points,size){
   for(const [axis,edge,sign] of [[0,0,1],[1,0,1],[0,size,-1],[1,size,-1]]){

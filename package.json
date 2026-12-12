@@ -15,5 +15,8 @@
     "build": "node tools/verify-build.mjs",
     "lint": "node tools/verify-build.mjs",
     "test": "node --test tools/world-logic.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   }
 }

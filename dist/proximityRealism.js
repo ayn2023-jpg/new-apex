@@ -47,13 +47,12 @@ export function worldMaterials(roofs){
     float seed2=fract(sin(dot(floor(bay)+11.3,vec2(91.3,37.1)))*2911.4);
     vec3 ray=normalize(eyeDir);
     vec2 through=-vec2(dot(ray,tangent),ray.y)/max(.16,abs(dot(ray,n)));
-    float recess=curtainWall?.085:loft?.32:.23;
+    float recess=curtainWall?.085:loft?.34:.25;
     vec2 inner=uv+through*recess/styleId.zw;
-    float jamb=1.-smoothstep(.0,.038,min(min(inner.x-frame.x,1.-frame.x-inner.x),min(inner.y-frame.y,1.-frame.y-inner.y)));
+    float jamb=1.-smoothstep(.0,.042,min(min(inner.x-frame.x,1.-frame.x-inner.x),min(inner.y-frame.y,1.-frame.y-inner.y)));
     vec2 back=clamp(inner+through*(.18+.52*seed),0.,1.);
     if(shed)pane*=step(.66,uv.y)*step(.26,seed);
     if(house)pane*=step(.06,seed);
-    // Richer parallax interior rooms with ceiling strip lighting, warm/cool temperatures, and blinds
     vec3 roomWall=mix(vec3(.085,.135,.165),vec3(.30,.25,.19),step(.24,back.y));
     roomWall*=1.-.32*step(.88,abs(back.x-.5)*2.);
     float furniture=step(.15,back.x)*step(back.x,.72)*step(back.y,.36);
@@ -105,7 +104,6 @@ export function worldMaterials(roofs){
     float mullion=(1.-smoothstep(.009,.009+aa.x,bar))*float(!shed&&!curtainWall);
     glazing=mix(glazing,wall*.30,mullion*.88);
     glazing=mix(glazing,wall*(.38+.24*max(0.,dot(ray,n))),jamb*.88);
-    // Ground-floor architectural base & warm sunlit storefront framing
     if(shop)wall*=mix(.46,.95,smoothstep(.08,.22,uv.y));
     float floorDirt=1.-smoothstep(0.,1.7,heightAboveStreet);
     vec3 side=mix(wall*(1.-floorDirt*.26),glazing,pane);
@@ -127,21 +125,49 @@ export function worldMaterials(roofs){
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=pane*(dark*step(.54,seed)*room*2.8+float(shop)*vec3(1.,.74,.40)*(.12+.55*dark));');
   };
 
+  // Weathered American asphalt shader with tire wear tracks, tar crack-seals, expansion joints, and recessed potholes
   const road=standard(0x3f434a,.86);
   road.polygonOffset=true;road.polygonOffsetFactor=-2;road.polygonOffsetUnits=-2;
   road.onBeforeCompile=s=>{
-    s.uniforms.wet=wet;s.vertexShader='varying vec3 pavement;varying float meters;varying vec2 roadUv;\n'+s.vertexShader
-      .replace('#include <project_vertex>','#include <project_vertex>\npavement=position;meters=length(mvPosition.xyz);roadUv=uv;');
-    s.fragmentShader='uniform float wet;varying vec3 pavement;varying float meters;varying vec2 roadUv;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    vec2 p=pavement.xz;float closeDetail=1.-smoothstep(45.,110.,meters);
+    s.uniforms.wet=wet;
+    s.uniforms.uOrigin=common.origin;
+    s.vertexShader='varying vec3 pavement;varying vec2 worldPave;varying float meters;varying vec2 roadUv;uniform vec2 uOrigin;\n'+s.vertexShader
+      .replace('#include <project_vertex>','#include <project_vertex>\npavement=position;vec4 wpRoad=modelMatrix*vec4(position,1.);worldPave=wpRoad.xz+uOrigin;meters=length(mvPosition.xyz);roadUv=uv;');
+    s.fragmentShader='uniform float wet;varying vec3 pavement;varying vec2 worldPave;varying float meters;varying vec2 roadUv;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 p=worldPave;float closeDetail=1.-smoothstep(48.,135.,meters);
     float grain=fract(sin(dot(floor(p*24.),vec2(12.81,78.23)))*4375.1);
     float micro=fract(sin(dot(floor(p*64.),vec2(41.2,17.9)))*2713.7);
-    float patchTone=(sin(p.x*.09+cos(p.y*.07)*1.4)*cos(p.y*.08-sin(p.x*.06)))*.045;
+    float patchTone=(sin(p.x*.09+cos(p.y*.07)*1.4)*cos(p.y*.08-sin(p.x*.06)))*.048;
     float tireWear=exp(-pow((abs(roadUv.x-.5)-.22)*8.5,2.))*.13;
+    // Expansion joint transverse seams (~18.5 m)
+    float joint=1.-smoothstep(.0,.14,abs(mod(p.x*.707+p.y*.707,18.5)-9.25));
+    // Deterministic weathered tar cracks
+    float crackField=abs(sin(p.x*.52+sin(p.y*.48)*1.8)+cos(p.y*.46-sin(p.x*.39)*1.5));
+    float tarCrack=(1.-smoothstep(.0,.032,crackField))*smoothstep(.35,.75,sin(p.x*.05+p.y*.04))*closeDetail;
+    // Recessed weathered pothole bowls (visual cues matching physics road-surface cells)
+    vec2 pCell=floor(p/14.);
+    float pSeed=fract(sin(dot(pCell,vec2(127.1,311.7)))*43758.5453);
+    float pBowl=0.;float pRim=0.;vec2 pGrad=vec2(0.);
+    if(pSeed<.16){
+      vec2 pOff=vec2(fract(sin(dot(pCell+17.,vec2(269.5,183.3)))*43758.5),fract(sin(dot(pCell+53.,vec2(113.5,271.9)))*43758.5));
+      vec2 pCenter=(pCell+.18+.64*pOff)*14.;
+      vec2 dv=p-pCenter;
+      float pr=.48+.44*fract(pSeed*19.3);
+      float pd=length(dv*vec2(1.,1.18+sin(pSeed*9.)*.2));
+      float pt=clamp(1.-pd/pr,0.,1.);
+      pBowl=pt*pt*(3.-2.*pt)*closeDetail;
+      pRim=smoothstep(.12,.38,pt)*(1.-smoothstep(.38,.68,pt))*closeDetail;
+      pGrad=normalize(dv+vec2(.001))*pRim*.38;
+    }
     float puddle=smoothstep(.12,.74,sin(p.x*.21+cos(p.y*.16))*cos(p.y*.27))*wet;
+    puddle=max(puddle,pBowl*wet*.9);
     diffuseColor.rgb*=1.-tireWear+patchTone+closeDetail*((grain-.5)*.14+(micro-.5)*.08)-.28*puddle;
-    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.08,puddle);')
-    .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize(normal+vec3((grain-.5)*.045*closeDetail,0.,(micro-.5)*.028*closeDetail));');
+    diffuseColor.rgb*=1.-joint*.24*closeDetail-tarCrack*.38;
+    // Pothole interior exposes darker coarse crushed-stone aggregate & lighter chipped rim
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.068,.064)*(.7+.5*grain),pBowl*.78);
+    diffuseColor.rgb+=vec3(.06,.058,.054)*pRim;
+    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.08,puddle);roughnessFactor=mix(roughnessFactor,.97,pBowl*(1.-wet));')
+    .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize(normal+vec3((grain-.5)*.045*closeDetail+pGrad.x,0.,(micro-.5)*.028*closeDetail+pGrad.y));');
   };
 
   // Dynamic, visibly moving, variable US water shader with directional currents,
@@ -167,7 +193,6 @@ export function worldMaterials(roofs){
       vec2 p=sea.xz+origin;
       float viewDist=length(cameraPosition-sea);
       vec3 V=normalize(cameraPosition-sea);
-      // Variable directional current field so rivers, bays, and oceans visibly flow and shift
       vec2 flow=vec2(cos(p.y*.0045+time*.04),sin(p.x*.0045-time*.035))*time*1.35;
       vec2 fp=p+flow;
       vec2 wind=normalize(vec2(.84,.46));
@@ -182,7 +207,6 @@ export function worldMaterials(roofs){
         n+=wind*cos(phase)*(.112/(1.+fi*.82))*(1.+wet*.45)*aa;
         wind=mat2(.62,-.78,.78,.62)*wind;
       }
-      // Broad moving surface swells visible from both road level and high aerial cameras
       float broadSwell=sin(dot(p,vec2(.028,.019))-time*.72+sin(p.y*.012)*1.6);
       float crossCurrent=sin(dot(p,vec2(-.018,.034))+time*.54+broadSwell*.85);
       n+=vec2(broadSwell*.032,crossCurrent*.028)*(1.-smoothstep(900.,9500.,viewDist));
@@ -194,10 +218,8 @@ export function worldMaterials(roofs){
       float ripple=sin(behind*1.75-time*4.8)*exp(-abs(across)*.22);
       n+=forward*ripple*wakeMask*.18;
       vec3 N=normalize(vec3(n.x*1.18,1.,n.y*1.18));
-      // Schlick Fresnel (F0 = 0.024 for natural water)
       float NoV=clamp(dot(N,V),0.001,1.);
       float fres=0.024+0.976*pow(1.-NoV,4.6);
-      // Smooth chamfer shoreline depth sampling (0 at shore -> 1 deep)
       vec2 uv=clamp(localWater/tileSize,vec2(.004),vec2(.996));
       vec2 off=vec2(3.2/tileSize,0.);
       float deep=(texture2D(coast,uv).r*.4+
@@ -205,29 +227,24 @@ export function worldMaterials(roofs){
          texture2D(coast,clamp(uv-off,vec2(.004),vec2(.996))).r+
          texture2D(coast,clamp(uv+off.yx,vec2(.004),vec2(.996))).r+
          texture2D(coast,clamp(uv-off.yx,vec2(.004),vec2(.996))).r)*.15);
-      // Rich variable coastal water palette: luminous turquoise shallows -> emerald mid -> deep sapphire
       float patchVar=.5+.5*(broadSwell*.55+crossCurrent*.45);
       vec3 shallowCol=mix(vec3(.095,.34,.33),vec3(.14,.38,.34),patchVar);
       vec3 midCol=mix(vec3(.022,.16,.21),vec3(.036,.21,.24),patchVar);
       vec3 deepCol=mix(vec3(.010,.058,.118),vec3(.016,.085,.148),patchVar);
       vec3 waterBody=mix(shallowCol,midCol,smoothstep(.04,.38,deep));
       waterBody=mix(waterBody,deepCol,smoothstep(.34,.92,deep));
-      // Sunlit turquoise subsurface scattering through translucent wave crests
       float sss=pow(max(0.,dot(V,-sunDir+N*.55)),2.6)*max(0.,n.x+n.y+.38)*(1.-night)*.24;
       waterBody+=vec3(.05,.24,.22)*sss;
-      // Dynamic sky reflection matching live time-of-day sky dome
       vec3 R=reflect(-V,N);
       float reflY=clamp(R.y,0.,1.);
       vec3 skyRefl=mix(horizonColor*.95,zenithColor*1.16,pow(reflY,.52));
       skyRefl=mix(skyRefl,vec3(.02,.042,.078),night*.88);
       vec3 color=mix(waterBody,skyRefl,clamp(fres*.88+.07,0.,1.));
-      // Sparkling solar specular glints + broad golden shimmer path
       vec3 H=normalize(sunDir+V);
       float NoH=max(0.,dot(N,H));
       float specTight=pow(NoH,460.)*3.1;
       float specBroad=pow(NoH,42.)*.42;
       color+=sunColor*(specTight+specBroad)*(1.-night*.92)*(1.-wet*.50);
-      // Living rolling shoreline surf bands + variable wind whitecaps + boat V-wake
       float shoreline=1.-smoothstep(.015,.26,deep);
       float waveNoise=sin(p.x*.15+sin(p.y*.12)*1.7)*cos(p.y*.17-time*.68);
       float surfBands=smoothstep(.18,.86,sin(deep*28.-time*2.65+waveNoise*2.4));
@@ -241,14 +258,12 @@ export function worldMaterials(roofs){
           foam+=.22*trail[i].w*(1.-smoothstep(.3,1.7,abs(reach-age*2.4)))*(1.-age*.2);
         }
       }
-      // Animated whitecaps & wind-current streaks across open water
       float chop=smoothstep(.11,.24,length(n))*(.18+wet*.38)*smoothstep(.18,.55,deep)*(1.-smoothstep(260.,1800.,viewDist));
       float currentStreak=smoothstep(.76,.96,sin(dot(p,vec2(.045,-.032))-time*.95+broadSwell*2.2))*.09*smoothstep(.25,.7,deep);
       foam=clamp(foam+chop+currentStreak,0.,1.);
       vec3 foamCol=mix(vec3(.90,.95,.97),vec3(.98,.86,.75),sunset*.52)*(1.-night*.78);
       color=mix(color*(1.-night*.68),foamCol,foam*.86);
-      // Exponential atmospheric fog so distant water merges seamlessly with horizon
-      float fogFactor=1.-exp(-pow(viewDist*max(fogDensity,.000009),2.));
+      float fogFactor=1.-exp(-pow(viewDist*max(fogDensity,.0000045),2.));
       vec3 fogCol=mix(horizonColor,vec3(.032,.048,.075),night);
       color=mix(color,fogCol,clamp(fogFactor,0.,1.));
       float opacity=mix(.48,.985,smoothstep(0.,.52,deep));
@@ -318,22 +333,22 @@ export function detailBubble(scene){
   function cast(list){
     const geometry=mergeGeometries(list);for(const part of list)part.dispose();return geometry;
   }
-  // 1. Temperate multi-cluster broadleaf oaks & maples
+  // Smooth organic foliage (subdivision 2 on hero canopy lobes so trees never look blocky!)
   const crowns=pool(cast([
-    new T.IcosahedronGeometry(.82,1).scale(1.14,.74,1.06).translate(0,.22,0),
+    new T.IcosahedronGeometry(.82,2).scale(1.14,.74,1.06).translate(0,.22,0),
     new T.IcosahedronGeometry(.64,1).scale(1.08,.70,.98).translate(.56,-.06,.28),
     new T.IcosahedronGeometry(.60,1).scale(.98,.74,1.10).translate(-.52,-.04,.34),
     new T.IcosahedronGeometry(.62,1).scale(1.06,.68,1.02).translate(.18,-.10,-.54),
     new T.IcosahedronGeometry(.56,1).scale(.96,.72,.94).translate(-.40,-.12,-.40),
     new T.IcosahedronGeometry(.52,1).scale(.94,.66,.94).translate(.05,.66,.04),
-  ]),0xffffff,1600,.90);
+  ]),0xffffff,2400,.90);
   const trunks=pool(cast([
-    new T.CylinderGeometry(.13,.27,1,7),
-    new T.CylinderGeometry(.06,.11,.46,5).rotateZ(.48).translate(.16,.44,.04),
-    new T.CylinderGeometry(.055,.10,.44,5).rotateZ(-.44).rotateY(2.1).translate(-.14,.42,.08),
-    new T.CylinderGeometry(.055,.095,.42,5).rotateX(.42).translate(.02,.46,-.12),
-  ]),0x483a2d,1600,.95);
-  // 2. Subtropical coastal Palm Trees (Miami Beach, LA, Honolulu) — graceful slim arched fronds
+    new T.CylinderGeometry(.13,.27,1,8),
+    new T.CylinderGeometry(.06,.11,.46,6).rotateZ(.48).translate(.16,.44,.04),
+    new T.CylinderGeometry(.055,.10,.44,6).rotateZ(-.44).rotateY(2.1).translate(-.14,.42,.08),
+    new T.CylinderGeometry(.055,.095,.42,6).rotateX(.42).translate(.02,.46,-.12),
+  ]),0x483a2d,2400,.95);
+  // Subtropical coastal Palm Trees
   const palmFrondParts=[new T.SphereGeometry(.22,8,6).scale(1,.78,1).translate(0,-.08,0)];
   for(let i=0;i<10;i++){
     const a=i/10*Math.PI*2+(i%2)*.14;
@@ -350,26 +365,26 @@ export function detailBubble(scene){
     new T.CylinderGeometry(.105,.13,.34,8).rotateZ(.07).translate(.025,.50,0),
     new T.CylinderGeometry(.088,.11,.34,8).rotateZ(.13).translate(.07,.82,0),
   ]),0x756652,900,.94);
-  // 3. Northern / Pacific Conifer Pines & Redwoods (SF, Seattle, Anchorage)
+  // Northern / Mountain Conifer Pines & Spruces (Minnesota, Seattle, Rockies, Anchorage)
   const coniferCrowns=pool(cast([
-    new T.ConeGeometry(.76,1.15,7).translate(0,-.25,0),
-    new T.ConeGeometry(.62,1.08,7).translate(0,.28,0),
-    new T.ConeGeometry(.44,.95,7).translate(0,.78,0),
-    new T.ConeGeometry(.25,.66,7).translate(0,1.22,0),
-  ]),0xffffff,900,.92);
+    new T.ConeGeometry(.78,1.18,9).translate(0,-.25,0),
+    new T.ConeGeometry(.64,1.10,9).translate(0,.28,0),
+    new T.ConeGeometry(.46,.96,9).translate(0,.78,0),
+    new T.ConeGeometry(.26,.68,9).translate(0,1.22,0),
+  ]),0xffffff,1800,.92);
 
   const bushes=pool(cast([
     new T.IcosahedronGeometry(.62,1).scale(1.22,.64,1.14),
     new T.IcosahedronGeometry(.48,1).scale(1.08,.58,.96).translate(.42,-.06,.22),
     new T.IcosahedronGeometry(.46,1).scale(1.02,.56,1.08).translate(-.36,-.08,-.18),
-  ]),0x344e29,1200,.92);
-  const rocks=pool(new T.DodecahedronGeometry(1),0x6c685e,420,.94);
+  ]),0xffffff,1800,.92);
+  const rocks=pool(new T.IcosahedronGeometry(1,1),0xffffff,700,.94);
   const grassTex=makeGrassTexture();
   const grass=pool(cast([
     new T.PlaneGeometry(.68,.48).rotateY(0).translate(0,.22,0),
     new T.PlaneGeometry(.68,.48).rotateY(Math.PI/3).translate(0,.22,0),
     new T.PlaneGeometry(.68,.48).rotateY(Math.PI*2/3).translate(0,.22,0),
-  ]),0xffffff,2400,.92,0,{map:grassTex,alphaTest:.32,side:T.DoubleSide});
+  ]),0xffffff,2800,.92,0,{map:grassTex,alphaTest:.32,side:T.DoubleSide});
   const wind={value:0};
   const applyWind=mat=>{
     mat.onBeforeCompile=s=>{
@@ -379,14 +394,13 @@ export function detailBubble(scene){
   };
   applyWind(crowns.material);applyWind(palmCrowns.material);applyWind(coniferCrowns.material);applyWind(grass.material);
 
-  // NYC-grade urban street furniture: tapered streetlights, green street signs, benches, hydrants, guardrails
   const poles=pool(cast([
     new T.CylinderGeometry(.055,.105,6.9,12),
     new T.CylinderGeometry(.15,.19,.39,12).translate(0,-3.28,0),
     new T.CylinderGeometry(.043,.057,1.45,10).rotateZ(-1.38).translate(.68,3.54,0),
     new T.SphereGeometry(.23,16,8).scale(1.6,.40,.74).translate(1.42,3.60,0),
-  ]),0x3b454d,280,.42,.74);
-  const bulbs=pool(new T.SphereGeometry(.2,12,6).scale(1.50,.23,.69),0xffe8c9,280,.22);
+  ]),0x3b454d,320,.42,.74);
+  const bulbs=pool(new T.SphereGeometry(.2,12,6).scale(1.50,.23,.69),0xffe8c9,320,.22);
   const streetSigns=pool(cast([
     new T.CylinderGeometry(.032,.038,3.1,8).translate(0,1.55,0),
     new T.BoxGeometry(.78,.22,.04).translate(0,2.98,0),
@@ -407,9 +421,10 @@ export function detailBubble(scene){
     new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(.174,0,0),
     new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(-.174,0,0),
   ]),0xb33827,80,.42,.28);
-  const rails=pool(new T.BoxGeometry(1,.32,.15),0xa4abb0,520,.44,.66);
+  const rails=pool(new T.BoxGeometry(1,.32,.15),0xa4abb0,560,.44,.66);
   const light=new T.PointLight(0xffdca0,0,46);root.add(light);
-  const transform=new T.Object3D(),tint=new T.Color();let lastX=Infinity,lastZ=Infinity,lastVersion=-1;
+  const transform=new T.Object3D(),tint=new T.Color(),rockTint=new T.Color();
+  let lastX=Infinity,lastZ=Infinity,lastVersion=-1,lastRadius=0;
   function place(mesh,x,y,z,a=1,b=1,c=1,yaw=0,col=null){
     if(mesh.count>=mesh.instanceMatrix.count)return;
     transform.rotation.y=yaw;transform.position.set(x,y,z);transform.scale.set(a,b,c);transform.updateMatrix();
@@ -417,48 +432,61 @@ export function detailBubble(scene){
     if(col)mesh.setColorAt(mesh.count,col);
     mesh.count++;
   }
-  return {update(pos,tiles,version,t,dark,lat=40){
+  return {update(pos,tiles,version,t,dark,lat=40,lon=-95,radius=145){
     wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2.6;
     light.intensity=dark*52;
-    if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion)return;
-    lastX=pos.x;lastZ=pos.z;lastVersion=version;root.position.set(pos.x,0,pos.z);
+    if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion&&Math.abs(radius-lastRadius)<15)return;
+    lastX=pos.x;lastZ=pos.z;lastVersion=version;lastRadius=radius;root.position.set(pos.x,0,pos.z);
     for(const part of parts)part.count=0;let nearest=Infinity;
-    const warmClimate=lat<34.6;
-    const pineClimate=lat>43.8;
-    const radius=136;
-    for(const tile of tiles){if(!tile.features||pos.x<tile.ox-radius||pos.z<tile.oz-radius||pos.x>tile.ox+tile.size+radius||pos.z>tile.oz+tile.size+radius)continue;
+    const aridClimate=lon<-103.5&&lat>31&&lat<43.2;
+    const warmClimate=lat<33.8&&!aridClimate;
+    const pineClimate=lat>43.2||(lon<-104&&lat>37);
+    const bushCol=new T.Color();
+    for(const tile of tiles){
+      if(!tile.features||pos.x<tile.ox-radius||pos.z<tile.oz-radius||pos.x>tile.ox+tile.size+radius||pos.z>tile.oz+tile.size+radius)continue;
       for(const p of [...tile.features.trees,...tile.features.fixtures]){
         const x=tile.ox+p.x-pos.x,z=tile.oz+p.z-pos.z,r=Math.hypot(x,z);if(r>radius)continue;
         const y=tile.height(p.x,p.z);
         if(p.seed!==undefined){
-          if(warmClimate&&p.seed>.22){
+          const isDesertScrub=(p.biome===20||p.biome===60||(aridClimate&&p.biome!==10&&p.seed<.72));
+          if(isDesertScrub){
+            // Authentic Nevada / Utah sagebrush, desert juniper scrub & weathered sandstone boulders
+            bushCol.setHSL(.22+.05*p.seed,.18+.08*p.seed,.26+.08*p.seed);
+            const s=0.85+p.seed*1.35;
+            place(bushes,x,y+.35*s,z,s*1.2,s*.72,s*1.15,p.seed*6.28,bushCol);
+            if(p.seed>.52){
+              rockTint.setHSL(.06+.03*p.seed,.28,.34+.12*p.seed);
+              place(rocks,x+1.8,y+.35,z-1.2,1.1+p.seed*1.6,.55+p.seed*.85,.95+p.seed*1.2,p.seed*5.2,rockTint);
+            }
+          }else if(warmClimate&&p.seed>.22){
             const h=6.4+p.seed*5.4;
             place(palmTrunks,x,y,z,1,h,1,p.seed*6.28);
             tint.setHSL(.28+.04*(p.seed-.5),.44+.12*p.seed,.26+.08*p.seed);
             place(palmCrowns,x+Math.cos(p.seed*6.28)*.06*h,y+h*.97,z-Math.sin(p.seed*6.28)*.06*h,h*.20,h*.18,h*.20,p.seed*6.28,tint);
-          }else if(pineClimate&&p.seed>.32){
-            const h=6.0+p.seed*6.8;
+          }else if(pineClimate&&p.seed>.28){
+            const h=6.2+p.seed*7.2;
             place(trunks,x,y+h*.20,z,.85,h*.42,.85,p.seed*6.28);
             tint.setHSL(.34+.04*(p.seed-.5),.30+.10*p.seed,.16+.06*p.seed);
             place(coniferCrowns,x,y+h*.44,z,h*.27,h*.36,h*.27,p.seed*6.28,tint);
           }else{
-            const h=4.6+p.seed*5.6;
+            const h=4.8+p.seed*5.8;
             place(trunks,x,y+h*.30,z,1,h*.60,1,p.seed*6.28);
             tint.setHSL(.26+.065*(p.seed-.5),.34+.12*p.seed,.21+.08*p.seed);
             place(crowns,x,y+h*.68,z,h*.38,h*.39,h*.36,p.seed*6.28,tint);
           }
-          if(r<92){
-            place(bushes,x+1.15,y+.36,z+1.1,.95,.78,.95,p.seed*4.1);
+          if(!isDesertScrub&&r<Math.min(108,radius*.72)){
+            bushCol.setHex(0x344e29);
+            place(bushes,x+1.15,y+.36,z+1.1,.95,.78,.95,p.seed*4.1,bushCol);
             place(grass,x-1.05,y+.02,z+.95,1.05,.95,1.05,p.seed*3.7);
             if(p.seed>.45)place(grass,x+.8,y+.02,z-1.15,.9,.82,.9,p.seed*6.1);
-            if(p.seed>.74)place(rocks,x+2.0,y+.16,z-1.0,.75,.36,.54,p.seed*5.2);
+            if(p.seed>.74){rockTint.setHex(0x6c685e);place(rocks,x+2.0,y+.16,z-1.0,.75,.36,.54,p.seed*5.2,rockTint);}
           }
         }else{
           if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
           const yaw=-p.angle-Math.PI/2;
           place(poles,x,y+3.5,z,1,1,1,yaw);
           place(bulbs,x+1.42*Math.cos(yaw),y+7.04,z-1.42*Math.sin(yaw));
-          if(!p.highway&&r<105){
+          if(!p.highway&&r<110){
             const v=p.variant??0;
             if(v===0)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
             else if(v===1)place(streetSigns,x+Math.cos(p.angle)*1.6,y+.05,z+Math.sin(p.angle)*1.6,1,1,1,yaw);

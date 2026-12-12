@@ -50,7 +50,7 @@ async function save(url,blob,ttl){
 }
 const pending=new Map(),queue=[];let active=0;
 function pump(){
-  while(active<10&&queue.length){
+  while(active<14&&queue.length){
     queue.sort((a,b)=>a.priority-b.priority);
     const job=queue.shift();
     if(job.signal.aborted){job.reject(job.signal.reason);continue;}
@@ -59,8 +59,12 @@ function pump(){
       const hit=job.disk&&await read(job.url);if(hit)return hit;
       const signal=AbortSignal.any([job.signal,AbortSignal.timeout(12000)]);
       const res=await fetch(job.url,{mode:'cors',credentials:'omit',signal});
+      // Rural vector tiles (Nevada, Minnesota, Utah wilderness) legitimately return HTTP 204 or 404 when empty.
+      if(job.allowEmpty&&(res.status===204||res.status===404))return new Blob([]);
       if(!res.ok)throw Error('Map source returned '+res.status);
-      const blob=await res.blob();if(!blob.size||blob.type.includes('text/html'))throw Error('Tile has no map data');
+      const blob=await res.blob();
+      if(job.allowEmpty&&!blob.size)return blob;
+      if(!blob.size||blob.type.includes('text/html'))throw Error('Tile has no map data');
       const policy=res.headers.get('cache-control')||'';
       if(job.disk&&!/no-store|no-cache/i.test(policy)){
         const seconds=Number(policy.match(/max-age=(\d+)/i)?.[1]??86400);
@@ -69,13 +73,14 @@ function pump(){
     }).then(job.resolve,job.reject).finally(()=>{active--;pump();});
   }
 }
-export function fetchTile(url,signal,priority=0,disk=true){
+export function fetchTile(url,signal,priority=0,disk=true,allowEmpty=false){
   signal.throwIfAborted();
-  let job=pending.get(url);
+  const key=allowEmpty?'E:'+url:url;
+  let job=pending.get(key);
   if(!job||job.controller.signal.aborted){
-    const controller=new AbortController();job={controller,users:0};pending.set(url,job);
-    job.promise=new Promise((resolve,reject)=>{queue.push({url,signal:controller.signal,priority,disk,resolve,reject});pump();})
-      .finally(()=>{if(pending.get(url)===job)pending.delete(url);});
+    const controller=new AbortController();job={controller,users:0};pending.set(key,job);
+    job.promise=new Promise((resolve,reject)=>{queue.push({url,signal:controller.signal,priority,disk,allowEmpty,resolve,reject});pump();})
+      .finally(()=>{if(pending.get(key)===job)pending.delete(key);});
   }
   job.users++;
   return new Promise((resolve,reject)=>{
@@ -89,7 +94,61 @@ export async function pixels(blob){
   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);bitmap.close();
   return ctx.getImageData(0,0,canvas.width,canvas.height);
 }
+// Detect white / light-grey "Map data not yet available" placeholder imagery tiles so remote US areas never turn pure white.
+export function isBlankWhiteTile(imageData){
+  const {data,width,height}=imageData;
+  let sum=0,sumSq=0,brightCount=0,samples=0;
+  const stepX=Math.max(1,Math.floor(width/16)),stepY=Math.max(1,Math.floor(height/16));
+  for(let y=stepY;y<height-stepY;y+=stepY){
+    for(let x=stepX;x<width-stepX;x+=stepX){
+      const i=(y*width+x)*4;
+      const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255;
+      const lum=0.2126*r+0.7152*g+0.0722*b;
+      const sat=Math.max(r,g,b)-Math.min(r,g,b);
+      sum+=lum;sumSq+=lum*lum;
+      if(lum>0.83&&sat<0.045)brightCount++;
+      samples++;
+    }
+  }
+  if(!samples)return true;
+  const mean=sum/samples;
+  const variance=Math.max(0,sumSq/samples-mean*mean);
+  return (mean>0.88&&variance<0.0035)||(brightCount/samples>0.92&&variance<0.008);
+}
+
+async function validatedAerialBlob(url,signal,priority){
+  const blob=await fetchTile(url,signal,priority,true);
+  if(typeof OffscreenCanvas==='undefined'||typeof createImageBitmap==='undefined')return blob;
+  const img=await pixels(blob);
+  if(isBlankWhiteTile(img))throw Error('Blank placeholder aerial tile');
+  return blob;
+}
+
 export async function aerialTile(z,x,y,signal,priority){
-  try{return await fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,true);}
-  catch(e){signal.throwIfAborted();return fetchTile(tileURL(sources.imagery,z,x,y),signal,priority);}
+  const candidates=[
+    tileURL(sources.satellite,z,x,y),
+    tileURL(sources.imagery,z,x,y),
+  ];
+  for(const url of candidates){
+    try{return await validatedAerialBlob(url,signal,priority);}
+    catch(e){signal.throwIfAborted();}
+  }
+  // If both high-zoom Esri and USGS returned blank/404 in a remote area, crop the valid parent zoom tile!
+  if(z>12&&typeof OffscreenCanvas!=='undefined'&&typeof createImageBitmap!=='undefined'){
+    for(const dz of [1,2,3]){
+      const pz=z-dz,px=x>>dz,py=y>>dz;
+      try{
+        const parentBlob=await validatedAerialBlob(tileURL(sources.satellite,pz,px,py),signal,priority+2);
+        const bmp=await createImageBitmap(parentBlob);
+        const scale=1<<dz,sx=(x-(px<<dz))*(bmp.width/scale),sy=(y-(py<<dz))*(bmp.height/scale);
+        const sw=bmp.width/scale,sh=bmp.height/scale;
+        const canvas=new OffscreenCanvas(256,256);
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(bmp,sx,sy,sw,sh,0,0,256,256);
+        bmp.close();
+        return await canvas.convertToBlob({type:'image/jpeg',quality:0.88});
+      }catch(e){signal.throwIfAborted();}
+    }
+  }
+  return fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,true);
 }

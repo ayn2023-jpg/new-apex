@@ -220,7 +220,9 @@ export function cityCourse(data,preferredSpawn=5) {
   const propKey=(x,z)=>x*131072+z;
   function spawn(position) {
     if(position?.id) spawnPoint=orientRoadSpawn(data,destinations.find(s=>s.id===position.id)||spawnAt);
-    if(position?.x!==undefined&&!blocked(position.x,position.z,position.heading||0)) spawnPoint=orientRoadSpawn(data,{...position});
+    if(position?.x!==undefined&&(position.livePoint||!blocked(position.x,position.z,position.heading||0))){
+      spawnPoint=position.livePoint?{...position}:orientRoadSpawn(data,{...position});
+    }
     return spawnPoint;
   }
   const destination=id=>destinations.find(point=>point.id===id);
