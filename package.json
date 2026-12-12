@@ -1,0 +1,19 @@
+{
+  "name": "apex-motorworld",
+  "version": "1.4.3",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "description": "Apex Motorworld driving, flight, and boating simulator",
+  "author": "Narayan Yadav",
+  "homepage": "https://ayn2023-jpg.github.io/apex-motorworld/",
+  "bugs": "https://github.com/ayn2023-jpg/apex-motorworld/issues",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/verify-build.mjs",
+    "lint": "node tools/verify-build.mjs",
+    "test": "node --test tools/world-logic.test.mjs"
+  }
+}
